@@ -42,7 +42,7 @@ try {
         "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert,
     ], { stdio: "ignore" });
     const tls = { cert: await readFile(cert), key: await readFile(key) };
-    async function backend() {
+    async function backend(loopback = false) {
         const reservation = tcp();
         const port = await listen(reservation);
         await new Promise((resolve) => reservation.close(resolve));
@@ -56,7 +56,7 @@ try {
             req.pipe(downstream);
         });
         proxies.push(proxy);
-        const address = "https://127.0.0.1:" + await listen(proxy);
+        const address = loopback ? "http://127.0.0.1:" + port : "https://127.0.0.1:" + await listen(proxy);
         const id = randomUUID();
         const location = await mkdtemp(join(temp, "server-"));
         const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin/java") : "java";
@@ -69,6 +69,7 @@ try {
     }
     const first = await backend();
     const second = await backend();
+    const local = await backend(true);
     const mcp = spawn(process.execPath, [fileURLToPath(new URL("../dist/index.js", import.meta.url))], {
         env: { ...process.env, HOME: temp, NODE_EXTRA_CA_CERTS: cert },
         stdio: ["pipe", "pipe", "inherit"],
@@ -90,7 +91,7 @@ try {
         assert.deepEqual(result.structuredContent, { status: expected });
         assert.deepEqual(result.content, [{ type: "text", text: expected }]);
     }
-    for (const server of [first, second]) {
+    for (const server of [first, second, local]) {
         const args = { server: server.address };
         const expired = await server.command("invite");
         await server.command("expire");
@@ -105,6 +106,8 @@ try {
         assert.equal(await server.command("persisted"), "true");
         await tool("connect", args, "connected");
     }
+
+    await tool("connect", { server: "http://example.com:20382" }, "failed");
 
     const privateKey = createPrivateKey(await readFile(join(temp, ".easybuildai", "identity.pem")));
     const publicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64url");
@@ -137,7 +140,7 @@ try {
     await first.command("revoke");
     assert.equal((await post(first, "/v1/connect", revoked, proof(first, revoked))).status, 403);
     await tool("connect", { server: second.address }, "connected");
-    console.log("P1 integration: MCP stdio, two HTTPS servers, pairing, persistence, expiration and replay checks passed");
+    console.log("P1 integration: MCP stdio, two HTTPS servers and local HTTP, pairing, persistence, expiration and replay checks passed");
 } finally {
     await Promise.all(children.map((child) => {
         if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();

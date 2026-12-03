@@ -1,4 +1,4 @@
-# Set the externally reachable HTTPS base URL to enable pairing.
+# Use HTTPS for remote access, or http://127.0.0.1:20382 for local development.
 public-base-url: ''
 # Forward only /v1/ requests from that base URL to this loopback port.
 pairing-port: 20382

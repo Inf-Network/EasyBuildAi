@@ -4,14 +4,15 @@ import { z } from "zod/v4";
 import { binding, digest, identity, saveBinding } from "./identity.js";
 
 const uuid = z.uuid();
-const serverAddress = z.url({ protocol: /^https$/ }).max(512);
+const serverAddress = z.url({ protocol: /^https?$/ }).max(512);
 const token = z.string().regex(/^[A-Za-z0-9_-]{32}$/);
 const status = z.enum(["pending", "connected", "not_paired", "failed"]);
 type Status = z.infer<typeof status>;
 
 function base(value: string): string {
     const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    const loopbackHttp = url.protocol === "http:" && url.hostname === "127.0.0.1";
+    if ((!loopbackHttp && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) {
         throw new Error("Invalid server URL");
     }
     return url.href.replace(/\/+$/, "");

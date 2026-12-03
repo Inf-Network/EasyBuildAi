@@ -10,7 +10,10 @@ import cn.infnetwork.easybuildai.pairing.PairingHttp
 import cn.infnetwork.easybuildai.pairing.PairingService
 import net.md_5.bungee.api.chat.ClickEvent
 import org.bukkit.plugin.java.JavaPlugin
+import java.io.IOException
 import java.net.URI
+import java.net.URISyntaxException
+import java.util.Locale
 import java.util.UUID
 
 class EasyBuildAiPlugin : JavaPlugin() {
@@ -18,18 +21,19 @@ class EasyBuildAiPlugin : JavaPlugin() {
 
     override fun onEnable() {
         saveDefaultConfig()
-        val configuredUrl = config.getString("public-base-url").orEmpty().trim().trimEnd('/')
-        val publicUrl = configuredUrl.takeIf { it.isNotEmpty() }?.let {
-            val url = URI(it)
-            require(url.scheme == "https" && url.host != null && url.rawUserInfo == null &&
-                url.rawQuery == null && url.rawFragment == null) {
-                "public-base-url 必须是 HTTPS 地址"
+        val serverId = initializeServerId()
+        val publicUrl = pairingUrl()
+        val pairing = publicUrl?.let {
+            try {
+                enablePairing(it, UUID.fromString(serverId))
+            } catch (exception: IOException) {
+                logger.warning("无法启动 EasyBuildAi 配对接口，请检查 pairing-port 和插件数据目录（${exception.javaClass.simpleName}）。")
+                null
+            } catch (_: IllegalArgumentException) {
+                logger.warning("EasyBuildAi 配对配置无效，请检查 server-id 和 pairing-port。")
+                null
             }
-            require(url.rawPath.matches(Regex("(?:/[A-Za-z0-9_-]+)*"))) { "public-base-url 路径无效" }
-            val port = if (url.port == -1 || url.port == 443) "" else ":${url.port}"
-            "https://${url.host.lowercase(java.util.Locale.ROOT)}$port${url.rawPath}"
         }
-        val pairing = publicUrl?.let { enablePairing(it) }
         val runner = CommandRunnerSystem()
         val commands = CommandSystem()
         commands.register(EasyBuildAiCommand(description.version))
@@ -49,14 +53,40 @@ class EasyBuildAiPlugin : JavaPlugin() {
         pairingHttp = null
     }
 
-    private fun enablePairing(publicUrl: String): PairingService {
-        val id = config.getString("server-id").orEmpty().ifBlank {
+    private fun pairingUrl(): String? {
+        val value = config.getString("public-base-url").orEmpty().trim().trimEnd('/')
+        if (value.isEmpty()) return null
+        val address = if (value.matches(Regex("127\\.0\\.0\\.1:[0-9]+"))) "http://$value" else value
+        val url = try {
+            URI(address)
+        } catch (_: URISyntaxException) {
+            null
+        }
+        val host = url?.host?.lowercase(Locale.ROOT)
+        val localHttp = url?.scheme == "http" && host == "127.0.0.1"
+        val validPort = url != null && (url.port == -1 || url.port in 1..65535)
+        if (url == null || host == null || !validPort || (!localHttp && url.scheme != "https") ||
+            url.rawUserInfo != null || url.rawQuery != null || url.rawFragment != null ||
+            !url.rawPath.matches(Regex("(?:/[A-Za-z0-9_-]+)*"))
+        ) {
+            logger.warning("public-base-url 无效。远程连接使用 HTTPS，本机可用 http://127.0.0.1:20382。配对功能未启动。")
+            return null
+        }
+        val defaultPort = if (localHttp) 80 else 443
+        val port = if (url.port == -1 || url.port == defaultPort) "" else ":${url.port}"
+        return "${url.scheme}://$host$port${url.rawPath}"
+    }
+
+    private fun initializeServerId(): String =
+        config.getString("server-id").orEmpty().trim().ifBlank {
             UUID.randomUUID().toString().also {
                 config.set("server-id", it)
                 saveConfig()
             }
         }
-        val service = PairingService(UUID.fromString(id), publicUrl, dataFolder.toPath().resolve("player-keys.properties"))
+
+    private fun enablePairing(publicUrl: String, serverId: UUID): PairingService {
+        val service = PairingService(serverId, publicUrl, dataFolder.toPath().resolve("player-keys.properties"))
         val notified = mutableSetOf<UUID>()
         pairingHttp = PairingHttp(config.getInt("pairing-port"), service, { confirmation ->
             server.scheduler.runTask(this, Runnable {
