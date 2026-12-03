@@ -39,3 +39,31 @@ WorldEdit 是可选依赖。未安装或未启用时，选区命令会提示原�
 Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 插件提供。
 
 协作、提交和分支规范见 [AGENTS.md](AGENTS.md)。
+
+## P1：连接本地 MCP
+
+服务端默认不启动配对 HTTP 接口。管理员安装 JAR 后，在 `plugins/EasyBuildAi/config.yml` 填入
+`public-base-url`，例如 `https://build.example.net/ebai`，然后重启服务器。
+该 HTTPS 地址由反向代理提供。把公开地址下的 `/v1/` 转发到
+`http://127.0.0.1:20382/v1/`，去掉示例中的 `/ebai` 前缀。代理应限制请求体大小和读取超时。
+每个服务端首次启用时生成自己的 `server-id`。复制配置到另一台服时将这个值留空，让新服重新生成。
+
+在运行 AI 客户端的电脑上安装 Node.js 22 或更高版本，并在仓库根目录执行：
+
+```sh
+npm ci --prefix mcp
+npm run build --prefix mcp
+```
+
+向 AI 客户端添加本地 stdio MCP 服务器，命令为 `node`，参数为
+`<EasyBuildAi 的绝对路径>/mcp/dist/index.js`。然后在游戏中执行 `/ebai help`，
+把复制的指引交给 AI，在游戏内点击确认。AI 可用 `pair_status` 查看确认结果，
+也可以用 `connect` 额外测试连通性。连接完成通知默认关闭。玩家可用 `/ebai key revoke`
+撤销本服绑定。撤销之后，原公钥的未使用挑战也不能继续认证。
+
+客户端密钥保存于用户目录的 `~/.easybuildai/`，同一客户端可在多台服分别注册。
+服务器只保存公钥。工具只返回配对或连接状态。
+
+P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP、Node.js、OpenSSL
+及 JDK 21。该检查在两个临时 HTTPS 后端上启动实际 MCP stdio 进程，覆盖配对、确认、
+验签、挑战过期和并发重放。游戏内点击确认仍须在实际 Spigot 服务端验收。

@@ -64,3 +64,16 @@ tasks.shadowJar {
 }
 
 tasks.build { dependsOn(tasks.shadowJar) }
+
+tasks.register<Exec>("pairingIntegration") {
+    group = "verification"
+    description = "Run the TypeScript MCP against the packaged Kotlin pairing service (build mcp first)."
+    dependsOn(tasks.shadowJar)
+    val pluginJar = tasks.shadowJar.flatMap { it.archiveFile }
+    val classpath = configurations.compileClasspath
+    val launcher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+    doFirst {
+        environment("JAVA_HOME", launcher.get().metadata.installationPath.asFile.absolutePath)
+        commandLine("node", "mcp/test/pairing.mjs", pluginJar.get().asFile.absolutePath, classpath.get().asPath)
+    }
+}
