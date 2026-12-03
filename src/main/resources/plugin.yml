@@ -3,12 +3,16 @@ version: '${version}'
 main: cn.infnetwork.easybuildai.EasyBuildAiPlugin
 api-version: '1.21.1'
 description: EasyBuildAi 建筑辅助插件
+softdepend: [WorldEdit]
 commands:
   easybuildai:
     description: EasyBuildAi 命令入口
     aliases: [ebai]
-    usage: /<command> version
+    usage: /<command> help
 permissions:
   easybuildai.command.version:
     description: 查看 EasyBuildAi 版本
+    default: true
+  easybuildai.command.selection:
+    description: 查看自己的 WorldEdit 选区
     default: true

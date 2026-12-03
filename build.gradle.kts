@@ -14,6 +14,9 @@ repositories {
     maven("https://libraries.minecraft.net") {
         content { includeGroup("com.mojang") }
     }
+    maven("https://maven.enginehub.org/repo/") {
+        content { includeGroupAndSubgroups("com.sk89q.worldedit") }
+    }
     maven("https://jitpack.io") {
         content { includeGroup("com.github.zrll12") }
     }
@@ -21,6 +24,7 @@ repositories {
 
 dependencies {
     compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
+    compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.3.8")
     implementation("com.github.zrll12:CommandSystem:1.0")
     implementation(kotlin("stdlib"))
     implementation(kotlin("reflect"))
