@@ -11,6 +11,20 @@
 Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-0.1.0-SNAPSHOT.jar`
 放入服务端 `plugins/` 后重启服务器。`-plain.jar` 不包含运行依赖，不能用于安装。
 
+## 本地开发服
+
+```sh
+./gradlew runServer
+```
+
+Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务会下载本地 Paper
+测试服，使用 `run/` 保存测试世界，并自动加载本项目打包后的插件。此处使用 Minecraft 1.21.1
+及 JDK 21，插件仍以 Spigot API 为编译目标。第一次运行后，阅读并同意 Minecraft EULA 的用户需自行设置
+`run/eula.txt`，然后再次运行。在控制台输入 `stop` 可关闭服务端。
+
+测试选区时，把 WorldEdit 7.3.8 Bukkit 版放入 `run/plugins/`。测试 P1 配对时，
+在首次启动生成的 `run/plugins/EasyBuildAi/config.yml` 配置 HTTPS 入口，见下方 MCP 说明。
+
 ## 命令与权限
 
 | 命令 | 说明 | 权限 | 默认 |

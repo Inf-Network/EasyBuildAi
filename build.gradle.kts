@@ -1,6 +1,7 @@
 plugins {
     kotlin("jvm") version "2.3.10"
     id("com.gradleup.shadow") version "8.3.6"
+    id("xyz.jpenilla.run-paper") version "3.0.2"
 }
 
 group = "cn.infnetwork"
@@ -64,6 +65,14 @@ tasks.shadowJar {
 }
 
 tasks.build { dependsOn(tasks.shadowJar) }
+
+tasks.runServer {
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    }
+    minecraftVersion("1.21.1")
+    jvmArgs("-Xms2G", "-Xmx2G")
+}
 
 tasks.register<Exec>("pairingIntegration") {
     group = "verification"
