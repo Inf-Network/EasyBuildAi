@@ -1,0 +1,7 @@
+# Set the externally reachable HTTPS base URL to enable pairing.
+public-base-url: ''
+# Forward only /v1/ requests from that base URL to this loopback port.
+pairing-port: 20382
+# Generated on first enable. Keep stable and distinct across servers.
+server-id: ''
+connection-notification: false
