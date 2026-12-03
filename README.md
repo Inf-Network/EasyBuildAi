@@ -73,7 +73,8 @@ npm run build --prefix mcp
 向 AI 客户端添加本地 stdio MCP 服务器，命令为 `node`，参数为
 `<EasyBuildAi 的绝对路径>/mcp/dist/index.js`。然后在游戏中执行 `/ebai help`，
 把复制的指引交给 AI，在游戏内点击确认。AI 可用 `pair_status` 查看确认结果，
-也可以用 `connect` 额外测试连通性。连接完成通知默认关闭。玩家可用 `/ebai key revoke`
+也可以用 `connect` 额外测试连通性。第一次测试成功后，在线玩家会收到连接完成提示。
+连接指引和配对命令使用 `easybuildai.command.pair` 权限，默认开放给所有玩家。玩家可用 `/ebai key revoke`
 撤销本服绑定。撤销之后，原公钥的未使用挑战也不能继续认证。
 
 客户端密钥保存于用户目录的 `~/.easybuildai/`，同一客户端可在多台服分别注册。

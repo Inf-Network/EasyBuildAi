@@ -4,4 +4,3 @@ public-base-url: ''
 pairing-port: 20382
 # Generated on first enable. Keep stable and distinct across servers.
 server-id: ''
-connection-notification: false

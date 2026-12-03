@@ -2,12 +2,13 @@ package cn.infnetwork.easybuildai
 
 import cc.vastsea.zrll.commandSystem.CommandRunnerSystem
 import cc.vastsea.zrll.commandSystem.CommandSystem
+import cn.infnetwork.easybuildai.chat.MessageAction
+import cn.infnetwork.easybuildai.chat.MessageTone
 import cn.infnetwork.easybuildai.command.EasyBuildAiCommand
 import cn.infnetwork.easybuildai.pairing.PairingCommands
 import cn.infnetwork.easybuildai.pairing.PairingHttp
 import cn.infnetwork.easybuildai.pairing.PairingService
 import net.md_5.bungee.api.chat.ClickEvent
-import net.md_5.bungee.api.chat.TextComponent
 import org.bukkit.plugin.java.JavaPlugin
 import java.net.URI
 import java.util.UUID
@@ -57,20 +58,20 @@ class EasyBuildAiPlugin : JavaPlugin() {
         }
         val service = PairingService(UUID.fromString(id), publicUrl, dataFolder.toPath().resolve("player-keys.properties"))
         val notified = mutableSetOf<UUID>()
-        val notifyConnection = config.getBoolean("connection-notification")
         pairingHttp = PairingHttp(config.getInt("pairing-port"), service, { confirmation ->
             server.scheduler.runTask(this, Runnable {
                 val player = server.getPlayer(confirmation.player) ?: return@Runnable
-                player.spigot().sendMessage(TextComponent("[点击确认 EasyBuildAi 配对]").apply {
-                    clickEvent = ClickEvent(
+                MessageTone.INFO.send(
+                    player, "收到 EasyBuildAi 配对请求。",
+                    MessageAction("确认配对", "点击接受本次配对请求", ClickEvent(
                         ClickEvent.Action.RUN_COMMAND, "/ebai key confirm ${confirmation.request}",
-                    )
-                })
+                    )),
+                )
             })
         }, { playerId ->
-            if (notifyConnection) server.scheduler.runTask(this, Runnable {
+            server.scheduler.runTask(this, Runnable {
                 val player = server.getPlayer(playerId) ?: return@Runnable
-                if (notified.add(playerId)) player.sendMessage("EasyBuildAi 连接完成。")
+                if (notified.add(playerId)) MessageTone.SUCCESS.send(player, "EasyBuildAi 连接完成。")
             })
         })
         return service

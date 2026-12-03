@@ -16,3 +16,6 @@ permissions:
   easybuildai.command.selection:
     description: 查看自己的 WorldEdit 选区
     default: true
+  easybuildai.command.pair:
+    description: 使用 EasyBuildAi 连接指引并管理自己的配对
+    default: true
