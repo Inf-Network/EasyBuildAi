@@ -1,6 +1,6 @@
 # EasyBuildAi 开发协作
 
-EasyBuildAi 是 Spigot 1.21.1 插件，使用 JDK 21、Kotlin 和仓库自带的 Gradle Wrapper。
+EasyBuildAi 是 Spigot 1.21.11 插件，使用 JDK 21、Kotlin 和仓库自带的 Gradle Wrapper。
 命令统一通过 `com.github.zrll12:CommandSystem:1.0` 注册，同时绑定执行器与补全器。
 命令入口位于 `src/main/kotlin/cn/infnetwork/easybuildai/command/`。
 新增权限需同步更新 `plugin.yml` 和中文使用文档；Bukkit 世界操作遵循主线程要求。

@@ -2,14 +2,42 @@ package cn.infnetwork.easybuildai
 
 import cc.vastsea.zrll.commandSystem.CommandRunnerSystem
 import cc.vastsea.zrll.commandSystem.CommandSystem
+import cn.infnetwork.easybuildai.chat.MessageAction
+import cn.infnetwork.easybuildai.chat.MessageTone
 import cn.infnetwork.easybuildai.command.EasyBuildAiCommand
+import cn.infnetwork.easybuildai.pairing.PairingCommands
+import cn.infnetwork.easybuildai.pairing.PairingHttp
+import cn.infnetwork.easybuildai.pairing.PairingService
+import net.md_5.bungee.api.chat.ClickEvent
 import org.bukkit.plugin.java.JavaPlugin
+import java.io.IOException
+import java.net.URI
+import java.net.URISyntaxException
+import java.util.Locale
+import java.util.UUID
 
 class EasyBuildAiPlugin : JavaPlugin() {
+    private var pairingHttp: PairingHttp? = null
+
     override fun onEnable() {
+        saveDefaultConfig()
+        val serverId = initializeServerId()
+        val publicUrl = pairingUrl()
+        val pairing = publicUrl?.let {
+            try {
+                enablePairing(it, UUID.fromString(serverId))
+            } catch (exception: IOException) {
+                logger.warning("无法启动 EasyBuildAi 配对接口，请检查 pairing-port 和插件数据目录（${exception.javaClass.simpleName}）。")
+                null
+            } catch (_: IllegalArgumentException) {
+                logger.warning("EasyBuildAi 配对配置无效，请检查 server-id 和 pairing-port。")
+                null
+            }
+        }
         val runner = CommandRunnerSystem()
         val commands = CommandSystem()
         commands.register(EasyBuildAiCommand(description.version))
+        commands.register(PairingCommands(publicUrl, pairing))
         commands.finalize(runner)
 
         val command = requireNotNull(getCommand("easybuildai")) {
@@ -18,5 +46,64 @@ class EasyBuildAiPlugin : JavaPlugin() {
         command.setExecutor(runner)
         command.tabCompleter = runner
         logger.info("EasyBuildAi 已启用")
+    }
+
+    override fun onDisable() {
+        pairingHttp?.close()
+        pairingHttp = null
+    }
+
+    private fun pairingUrl(): String? {
+        val value = config.getString("public-base-url").orEmpty().trim().trimEnd('/')
+        if (value.isEmpty()) return null
+        val address = if (value.matches(Regex("127\\.0\\.0\\.1:[0-9]+"))) "http://$value" else value
+        val url = try {
+            URI(address)
+        } catch (_: URISyntaxException) {
+            null
+        }
+        val host = url?.host?.lowercase(Locale.ROOT)
+        val localHttp = url?.scheme == "http" && host == "127.0.0.1"
+        val validPort = url != null && (url.port == -1 || url.port in 1..65535)
+        if (url == null || host == null || !validPort || (!localHttp && url.scheme != "https") ||
+            url.rawUserInfo != null || url.rawQuery != null || url.rawFragment != null ||
+            !url.rawPath.matches(Regex("(?:/[A-Za-z0-9_-]+)*"))
+        ) {
+            logger.warning("public-base-url 无效。远程连接使用 HTTPS，本机可用 http://127.0.0.1:20382。配对功能未启动。")
+            return null
+        }
+        val defaultPort = if (localHttp) 80 else 443
+        val port = if (url.port == -1 || url.port == defaultPort) "" else ":${url.port}"
+        return "${url.scheme}://$host$port${url.rawPath}"
+    }
+
+    private fun initializeServerId(): String =
+        config.getString("server-id").orEmpty().trim().ifBlank {
+            UUID.randomUUID().toString().also {
+                config.set("server-id", it)
+                saveConfig()
+            }
+        }
+
+    private fun enablePairing(publicUrl: String, serverId: UUID): PairingService {
+        val service = PairingService(serverId, publicUrl, dataFolder.toPath().resolve("player-keys.properties"))
+        val notified = mutableSetOf<UUID>()
+        pairingHttp = PairingHttp(config.getInt("pairing-port"), service, { confirmation ->
+            server.scheduler.runTask(this, Runnable {
+                val player = server.getPlayer(confirmation.player) ?: return@Runnable
+                MessageTone.INFO.send(
+                    player, "收到 EasyBuildAi 配对请求。",
+                    MessageAction("确认配对", "点击接受本次配对请求", ClickEvent(
+                        ClickEvent.Action.RUN_COMMAND, "/ebai key confirm ${confirmation.request}",
+                    )),
+                )
+            })
+        }, { playerId ->
+            server.scheduler.runTask(this, Runnable {
+                val player = server.getPlayer(playerId) ?: return@Runnable
+                if (notified.add(playerId)) MessageTone.SUCCESS.send(player, "EasyBuildAi 连接完成。")
+            })
+        })
+        return service
     }
 }

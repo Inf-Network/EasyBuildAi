@@ -1,6 +1,7 @@
 plugins {
     kotlin("jvm") version "2.3.10"
     id("com.gradleup.shadow") version "8.3.6"
+    id("xyz.jpenilla.run-paper") version "3.0.2"
 }
 
 group = "cn.infnetwork"
@@ -15,7 +16,10 @@ repositories {
         content { includeGroup("com.mojang") }
     }
     maven("https://maven.enginehub.org/repo/") {
-        content { includeGroupAndSubgroups("com.sk89q.worldedit") }
+        content {
+            includeGroupAndSubgroups("com.sk89q.worldedit")
+            includeGroupAndSubgroups("org.enginehub")
+        }
     }
     maven("https://jitpack.io") {
         content { includeGroup("com.github.zrll12") }
@@ -23,8 +27,8 @@ repositories {
 }
 
 dependencies {
-    compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
-    compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.3.8")
+    compileOnly("org.spigotmc:spigot-api:1.21.11-R0.1-SNAPSHOT")
+    compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.4.2")
     implementation("com.github.zrll12:CommandSystem:1.0")
     implementation(kotlin("stdlib"))
     implementation(kotlin("reflect"))
@@ -64,3 +68,24 @@ tasks.shadowJar {
 }
 
 tasks.build { dependsOn(tasks.shadowJar) }
+
+tasks.runServer {
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    }
+    minecraftVersion("1.21.11")
+    jvmArgs("-Xms2G", "-Xmx2G")
+}
+
+tasks.register<Exec>("pairingIntegration") {
+    group = "verification"
+    description = "Run the TypeScript MCP against the packaged Kotlin pairing service (build mcp first)."
+    dependsOn(tasks.shadowJar)
+    val pluginJar = tasks.shadowJar.flatMap { it.archiveFile }
+    val classpath = configurations.compileClasspath
+    val launcher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+    doFirst {
+        environment("JAVA_HOME", launcher.get().metadata.installationPath.asFile.absolutePath)
+        commandLine("node", "mcp/test/pairing.mjs", pluginJar.get().asFile.absolutePath, classpath.get().asPath)
+    }
+}
