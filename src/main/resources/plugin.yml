@@ -1,0 +1,14 @@
+name: EasyBuildAi
+version: '${version}'
+main: cn.infnetwork.easybuildai.EasyBuildAiPlugin
+api-version: '1.21.1'
+description: EasyBuildAi 建筑辅助插件
+commands:
+  easybuildai:
+    description: EasyBuildAi 命令入口
+    aliases: [ebai]
+    usage: /<command> version
+permissions:
+  easybuildai.command.version:
+    description: 查看 EasyBuildAi 版本
+    default: true

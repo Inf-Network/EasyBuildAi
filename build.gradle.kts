@@ -1,0 +1,62 @@
+plugins {
+    kotlin("jvm") version "2.3.10"
+    id("com.gradleup.shadow") version "8.3.6"
+}
+
+group = "cn.infnetwork"
+version = "0.1.0-SNAPSHOT"
+
+repositories {
+    mavenCentral()
+    maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/") {
+        content { includeGroup("org.spigotmc") }
+    }
+    maven("https://libraries.minecraft.net") {
+        content { includeGroup("com.mojang") }
+    }
+    maven("https://jitpack.io") {
+        content { includeGroup("com.github.zrll12") }
+    }
+}
+
+dependencies {
+    compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
+    implementation("com.github.zrll12:CommandSystem:1.0")
+    implementation(kotlin("stdlib"))
+    implementation(kotlin("reflect"))
+    implementation("com.mojang:brigadier:1.0.18")
+}
+
+kotlin {
+    jvmToolchain(21)
+    compilerOptions { allWarningsAsErrors.set(true) }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
+    options.release.set(21)
+    options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+}
+
+tasks.processResources {
+    filteringCharset = "UTF-8"
+    val pluginVersion = project.version.toString()
+    inputs.property("version", pluginVersion)
+    filesMatching("plugin.yml") { expand("version" to pluginVersion) }
+}
+
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+tasks.jar { archiveClassifier.set("plain") }
+
+tasks.shadowJar {
+    archiveClassifier.set("")
+    mergeServiceFiles()
+    relocate("cc.vastsea.zrll.commandSystem", "cn.infnetwork.easybuildai.lib.commandSystem")
+    relocate("com.mojang.brigadier", "cn.infnetwork.easybuildai.lib.brigadier")
+}
+
+tasks.build { dependsOn(tasks.shadowJar) }
