@@ -1,7 +1,7 @@
 name: EasyBuildAi
 version: '${version}'
 main: cn.infnetwork.easybuildai.EasyBuildAiPlugin
-api-version: '1.21.1'
+api-version: '1.21.11'
 description: EasyBuildAi 建筑辅助插件
 softdepend: [WorldEdit]
 commands:

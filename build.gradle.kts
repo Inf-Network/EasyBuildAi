@@ -16,7 +16,10 @@ repositories {
         content { includeGroup("com.mojang") }
     }
     maven("https://maven.enginehub.org/repo/") {
-        content { includeGroupAndSubgroups("com.sk89q.worldedit") }
+        content {
+            includeGroupAndSubgroups("com.sk89q.worldedit")
+            includeGroupAndSubgroups("org.enginehub")
+        }
     }
     maven("https://jitpack.io") {
         content { includeGroup("com.github.zrll12") }
@@ -24,8 +27,8 @@ repositories {
 }
 
 dependencies {
-    compileOnly("org.spigotmc:spigot-api:1.21.1-R0.1-SNAPSHOT")
-    compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.3.8")
+    compileOnly("org.spigotmc:spigot-api:1.21.11-R0.1-SNAPSHOT")
+    compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.4.2")
     implementation("com.github.zrll12:CommandSystem:1.0")
     implementation(kotlin("stdlib"))
     implementation(kotlin("reflect"))
@@ -70,7 +73,7 @@ tasks.runServer {
     javaLauncher = javaToolchains.launcherFor {
         languageVersion.set(JavaLanguageVersion.of(21))
     }
-    minecraftVersion("1.21.1")
+    minecraftVersion("1.21.11")
     jvmArgs("-Xms2G", "-Xmx2G")
 }
 

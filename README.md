@@ -1,6 +1,6 @@
 # EasyBuildAi
 
-面向 Spigot 1.21.1 的建筑辅助插件基础工程，使用 JDK 21 和 Kotlin 2.3.10。
+面向 Spigot 1.21.11 的建筑辅助插件基础工程，使用 JDK 21 和 Kotlin 2.3.10。
 
 ## 构建与安装
 
@@ -18,11 +18,12 @@ Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi
 ```
 
 Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务会下载本地 Paper
-测试服，使用 `run/` 保存测试世界，并自动加载本项目打包后的插件。此处使用 Minecraft 1.21.1
+测试服，使用 `run/` 保存测试世界，并自动加载本项目打包后的插件。此处使用 Minecraft 1.21.11
 及 JDK 21，插件仍以 Spigot API 为编译目标。第一次运行后，阅读并同意 Minecraft EULA 的用户需自行设置
 `run/eula.txt`，然后再次运行。在控制台输入 `stop` 可关闭服务端。
+从旧版升级时，先备份 `run/` 中需要保留的世界。
 
-测试选区时，把 WorldEdit 7.3.8 Bukkit 版放入 `run/plugins/`。测试 P1 配对时，
+测试选区时，把 WorldEdit 7.4.2 Bukkit 版放入 `run/plugins/`。测试 P1 配对时，
 在首次启动生成的 `run/plugins/EasyBuildAi/config.yml` 配置 HTTPS 入口，见下方 MCP 说明。
 
 ## 命令与权限
@@ -37,7 +38,7 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 
 ## 读取 WorldEdit 选区
 
-在同一台服务端安装 [WorldEdit 7.3.8 Bukkit 版](https://modrinth.com/plugin/worldedit/version/ecqqLKUO)。
+在同一台服务端安装 [WorldEdit 7.4.2 Bukkit 版](https://modrinth.com/plugin/worldedit/version/p8T2aZ8U)。
 用 `//wand` 或 `//pos1` 与 `//pos2` 建立选区，然后执行 `/ebai selection`。命令显示选区所在世界、
 包围盒坐标和尺寸，以及 WorldEdit 报告的选区体积。对于非长方体选区，包围盒仍是外围长方体。
 命令读取的是你在 WorldEdit 中保存的选区，切换世界后也会显示选区原本所在的世界。
