@@ -21,7 +21,6 @@ internal class PairingCommands(
     )
     fun help(sender: CommandSender) {
         MessageTone.HEADING.send(sender, "EasyBuildAi 连接指南")
-        MessageTone.INFO.send(sender, "/ebai version · /ebai selection · /ebai key revoke")
         if (sender !is Player) return
         val pairing = service
         if (pairing == null || publicUrl == null) {
@@ -29,7 +28,7 @@ internal class PairingCommands(
             return
         }
         if (pairing.registered(sender.uniqueId)) {
-            MessageTone.SUCCESS.send(sender, "已配对。可让 AI 调用 connect 测试连通性。")
+            MessageTone.SUCCESS.send(sender, "已配对，可以使用 EasyBuildAi Builder MCP。")
             return
         }
         val code = pairing.invite(sender.uniqueId)
