@@ -27,6 +27,8 @@ repositories {
 }
 
 dependencies {
+    testImplementation(kotlin("test-junit5"))
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     compileOnly("org.spigotmc:spigot-api:1.21.11-R0.1-SNAPSHOT")
     compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.4.2")
     implementation("com.github.zrll12:CommandSystem:1.0")
@@ -89,3 +91,13 @@ tasks.register<Exec>("pairingIntegration") {
         commandLine("node", "mcp/test/pairing.mjs", pluginJar.get().asFile.absolutePath, classpath.get().asPath)
     }
 }
+
+tasks.test { useJUnitPlatform() }
+
+// Public Java-only API; consumers use compileOnly and depend: [EasyBuildAi].
+val apiJar by tasks.registering(Jar::class) {
+    archiveClassifier.set("api")
+    from(sourceSets.main.get().output) { include("cn/infnetwork/easybuildai/api/**") }
+    dependsOn(tasks.classes)
+}
+tasks.assemble { dependsOn(apiJar) }
