@@ -95,7 +95,7 @@ MCP 在本地维护密钥及其指纹，直接向服务器提交配对码、公�
 **状态：开发完成，自动化和隔离 Paper 烟测通过，尚未合并。** 已实现 recipe/直接计划、
 签名提交、分批执行、进度、finish、checkpoint/history/restore/rollback、保留期与管理员确认删除。
 额外提供游戏内会话列表、名称、活跃状态、点击安全传送和 UUID/提交/任务 ID 补全。
-数据库按 McGis 的 DatabaseHelper + Exposed 模式改为 PostgreSQL，配置及 P2 导入见
+数据库沿用 McGis 的 DatabaseHelper + Exposed 模式，默认 SQLite，可选 PostgreSQL，配置及 P2 导入见
 [数据库说明](database.zh-CN.md)，完整使用方法见 [P3 使用说明](construction.zh-CN.md)。
 
 ### 目标

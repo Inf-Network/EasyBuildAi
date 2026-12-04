@@ -1,10 +1,22 @@
 # 数据库配置与迁移
 
-P3 按 McGis 的 `DatabaseHelper` + Exposed 模式组织持久化，生产使用 PostgreSQL。
-`database.url` 不包含 `jdbc:postgresql://` 前缀，用户名、密码分开配置：
+P3 按 McGis 的 `DatabaseHelper` + Exposed 模式组织持久化，默认使用 SQLite，可选 PostgreSQL。
+缺省或未填写 `database.type` 时使用 SQLite，文件为 `plugins/EasyBuildAi/easybuildai.db`。
+保留 DatabaseHelper + Exposed 模式，不需要安装数据库服务。旧配置即使存在 PostgreSQL 的 url/用户名，
+只要没有显式设置 type，也会使用 SQLite。切换数据库不会自动复制原数据库中的历史。
 
 ```yaml
 database:
+  type: sqlite
+  file: easybuildai.db
+```
+
+SQLite 文件必须位于插件数据目录内，关闭服务端后备份该文件。使用 PostgreSQL 时显式设置
+`type: postgresql`，连接字段继续参考 McGis。`database.url` 不包含 `jdbc:postgresql://` 前缀，用户名、密码分开配置：
+
+```yaml
+database:
+  type: postgresql
   url: localhost:5432/easybuildai?sslmode=disable
   username: easybuildai
   password: '替换为实际密码'
@@ -24,7 +36,7 @@ schema 版本保存在 `ebai_metadata`，不识别的版本拒绝加载。
 保留原文件作为备份，之后以数据库为准。无法解析的旧记录会使启动失败，不能通过忽略记录释放占区。
 备份与恢复应同时考虑数据库、玩家配对文件和需要保留的 Minecraft 世界。
 
-自动化默认使用文件 SQLite 的 Exposed 测试后端，不会连接生产库。
+自动化默认使用文件 SQLite 的 Exposed 后端，不会连接生产库。
 PostgreSQL 集成测试需要专用、可清理的数据库，角色名为 `ebai_test`，密码为空，地址通过
 `EBAI_TEST_PG_URL=127.0.0.1:端口/测试数据库` 传入：
 

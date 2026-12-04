@@ -50,7 +50,7 @@ try:
     shutil.copy2(args.worldedit, plugins / 'worldedit.jar')
     config = plugins / 'EasyBuildAi'; config.mkdir()
     # Pairing public URL and port must match for a real local endpoint.
-    p = port(); (config / 'config.yml').write_text(f"database:\n  url: 127.0.0.1:{pg.port}/{main_db}\n  username: ebai_test\n  password: ''\npublic-base-url: http://127.0.0.1:{p}\npairing-port: {p}\n")
+    p = port(); (config / 'config.yml').write_text(f"database:\n  type: postgresql\n  url: 127.0.0.1:{pg.port}/{main_db}\n  username: ebai_test\n  password: ''\npublic-base-url: http://127.0.0.1:{p}\npairing-port: {p}\n")
     shutil.copy2(args.eula_file, root / 'eula.txt')
     (root / 'server.properties').write_text('server-ip=127.0.0.1\nserver-port=0\nonline-mode=true\nlevel-type=minecraft:flat\nspawn-protection=0\nview-distance=2\nsimulation-distance=2\ngenerate-structures=false\n')
     classes = root / 'smoke-classes'; classes.mkdir()

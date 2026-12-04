@@ -118,10 +118,10 @@ P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP
 外部审批使用有界后台线程池，不在游戏主线程等待；同一玩家只能有一个等待中的开工请求。
 保存前再次检查重叠，两个同时获批的重叠申请最多创建一个会话。
 
-P3 起会话、任务与历史统一保存到 PostgreSQL（DatabaseHelper + Exposed），启动时自动导入并保留
+P3 起会话、任务与历史统一通过 Exposed 保存到数据库（默认 SQLite，可选 PostgreSQL）（DatabaseHelper + Exposed），启动时自动导入并保留
 旧 `sessions.properties`。重启后仍保留 UUID、玩家、服务器、世界、原始范围、名称和状态。
 可用 `/ebai status <uuid>` 查询，`/ebai sessions` 列出全部本人会话；UUID 支持 Tab 补全。
-安装升级前配置数据库，见 [数据库说明](docs/database.zh-CN.md)。
+默认无需外部数据库；使用 PostgreSQL 时配置数据库，见 [数据库说明](docs/database.zh-CN.md)。
 
 管理员可在测试服设置 `approval.test-provider` 为 `allow`、`deny`、`error` 或 `timeout`
 并重启，以检查允许、拒绝、异常和超时；默认 `disabled`。测试审批器也通过 Bukkit

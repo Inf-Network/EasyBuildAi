@@ -1,6 +1,6 @@
 # P3：施工、提交历史与会话管理
 
-先按 [数据库说明](database.zh-CN.md) 配置 PostgreSQL，然后重启服务端。
+默认使用插件目录内的 SQLite，无需创建数据库角色。可按 [数据库说明](database.zh-CN.md) 切换 PostgreSQL，然后重启服务端。
 插件仍以 Spigot 1.21.11 / JDK 21 为目标。WorldEdit 7.4.2 用于圈选；本地 MCP 需要 Node.js 24+。
 
 ## 游戏内操作

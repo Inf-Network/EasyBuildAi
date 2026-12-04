@@ -13,8 +13,11 @@ approval:
   timeout-millis: 5000
   # Diagnostics only: disabled / allow / deny / error / timeout.
   test-provider: disabled
-# 与 McGis 一致：填写 host:port/database，不含 jdbc:postgresql:// 前缀。
+# 默认使用插件数据目录中的 SQLite；PostgreSQL 需显式设置 type: postgresql。
+# PostgreSQL url 与 McGis 一致，不含 jdbc:postgresql:// 前缀。
 database:
+  type: sqlite
+  file: easybuildai.db
   url: localhost:5432/easybuildai
   username: easybuildai
   password: ''

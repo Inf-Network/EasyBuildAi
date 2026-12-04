@@ -5,7 +5,7 @@ EasyBuildAi 是 Spigot 1.21.11 插件，使用 JDK 21、Kotlin 和仓库自带�
 命令入口位于 `src/main/kotlin/cn/infnetwork/easybuildai/command/`。
 新增权限需同步更新 `plugin.yml` 和中文使用文档；Bukkit 世界操作遵循主线程要求。
 
-数据库使用 `storage/DatabaseHelper.kt` + Exposed，生产连接 PostgreSQL。
+数据库使用 `storage/DatabaseHelper.kt` + Exposed，默认使用 SQLite，可选 PostgreSQL。
 配置保持 `database.url / username / password` 格式，参见 `docs/database.zh-CN.md`。
 世界操作只在主线程执行；数据库和外部审批在后台执行。P2 会话文件导入必须保留原文件并原子记录迁移完成。
 

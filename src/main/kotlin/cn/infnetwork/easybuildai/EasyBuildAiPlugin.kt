@@ -66,7 +66,9 @@ class EasyBuildAiPlugin : JavaPlugin() {
             server.servicesManager.register(BuildAuthorizationProvider::class.java,
                 TestApprovalProvider(testMode, timeout + 1000), this, ServicePriority.Normal)
         }
-        val helper = DatabaseHelper.postgres(config.getString("database.url", "localhost:5432/easybuildai")!!,
+        val helper = DatabaseHelper.configured(config.getString("database.type", "sqlite")!!, dataFolder.toPath(),
+            config.getString("database.file", "easybuildai.db")!!,
+            config.getString("database.url", "localhost:5432/easybuildai")!!,
             config.getString("database.username", "easybuildai")!!, config.getString("database.password", "")!!)
         val store = SessionStore(dataFolder.toPath().resolve("sessions.properties"), BuildDatabase(helper))
         val limits = RegionLimits(config.getLong("session.max-axis", 256), config.getLong("session.max-volume", 1000000))

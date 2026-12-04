@@ -37,7 +37,7 @@ dependencies {
     implementation("org.jetbrains.exposed:exposed-jdbc:0.58.0")
     implementation("org.jetbrains.exposed:exposed-dao:0.58.0")
     implementation("org.postgresql:postgresql:42.7.7")
-    testRuntimeOnly("org.xerial:sqlite-jdbc:3.50.3.0")
+    implementation("org.xerial:sqlite-jdbc:3.50.3.0")
     implementation("com.google.code.gson:gson:2.13.2")
     implementation(kotlin("stdlib"))
     implementation(kotlin("reflect"))
