@@ -23,12 +23,16 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
         if (page !in 1..pages) return MessageTone.ERROR.send(player, "页码应在 1..$pages 内。")
         MessageTone.HEADING.send(player, "我的建筑会话 · ${own.size} 个 · $page/$pages 页")
         own.drop((page - 1) * 8).take(8).forEach { session ->
-            val state = when (session.state) {
-                "ACTIVE" -> "活跃"; "FINISHING" -> "收尾中"; else -> "已结束"
-            } + if (store.busy(session.id)) " · 任务进行中" else ""
-            MessageTone.INFO.send(player, "${session.name} · $state · ${session.id}", action("查看", "/ebai status ${session.id}"))
-            MessageTone.INFO.send(player, "会话操作：", action("传送", "/ebai tp ${session.id}"))
-            MessageTone.INFO.send(player, "设置或修改名称：", MessageAction("命名", "输入名称后执行", ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/ebai name ${session.id} ")))
+            val (state, tone) = when (session.state) {
+                "ACTIVE" -> "活跃" to MessageTone.SUCCESS
+                "FINISHING" -> "收尾中" to MessageTone.WARNING
+                else -> "已结束" to MessageTone.DETAIL
+            }
+            MessageTone.INFO.send(player, session.name)
+            tone.send(player, state + if (store.busy(session.id)) " · 任务进行中" else "",
+                action("查看", "/ebai status ${session.id}"),
+                action("传送", "/ebai tp ${session.id}"),
+                MessageAction("命名", "输入名称后执行", ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/ebai name ${session.id} ")))
         }
         if (page < pages) MessageTone.INFO.send(player, "还有更多会话", action("下一页", "/ebai sessions ${page + 1}"))
     }
@@ -100,7 +104,7 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
     fun delete(player: Player, uuid: SessionRef) {
         val session = store.find(uuid.id) ?: return MessageTone.ERROR.send(player, "会话不存在。")
         confirmations[player.uniqueId] = uuid.id to (System.currentTimeMillis() + 30000)
-        MessageTone.WARNING.send(player, "将删除 ${session.name}（${session.id}）及 ${runtime.operations.history(uuid.id).size} 个提交；保留世界方块。",
+        MessageTone.WARNING.send(player, "将删除会话及 ${runtime.operations.history(uuid.id).size} 个提交。\n会话：${session.name}\n世界方块不受影响。",
             action("确认删除", "/ebai admin session delete ${uuid.id} confirm"))
     }
     @CommandHandler(path = "/easybuildai admin session delete <uuid> confirm", description = "确认删除会话及历史", permission = "easybuildai.admin.session.delete", allowConsole = false)
@@ -121,19 +125,23 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
                 MessageTone.HEADING.send(player, "建筑提交 · ${commits.size()} 个")
                 commits.toList().takeLast(20).forEach { item ->
                     val c = item.asJsonObject
-                    MessageTone.INFO.send(player, "${c.get("id").asString} · ${c.get("message").asString}",
-                        action("回溯", "/ebai restore ${uuid.id} ${c.get("id").asString}"))
+                    val id = c.get("id").asString
+                    MessageTone.INFO.send(player, c.get("message").asString.ifBlank { "未填写说明" },
+                        action("回溯", "/ebai restore ${uuid.id} $id"), MessageAction.copy("复制 ID", id))
                 }
             } else {
-                val message = when {
-                    result.has("task_id") -> "任务已排队：${result.get("task_id").asString}"
-                    result.has("commit_id") -> "已保存建筑提交：${result.get("commit_id").asString}"
-                    result.has("state") -> if (result.get("state").asString == "CLOSED") "会话已结束，区域已释放。" else "会话正在收尾，当前批次完成后停止。"
-                    else -> "操作已完成。"
+                when {
+                    result.has("task_id") -> MessageTone.INFO.send(player, "任务已排队。",
+                        MessageAction.copy("复制任务 ID", result.get("task_id").asString))
+                    result.has("commit_id") -> MessageTone.SUCCESS.send(player, "已保存建筑提交。",
+                        MessageAction.copy("复制提交 ID", result.get("commit_id").asString))
+                    result.has("state") && result.get("state").asString == "CLOSED" ->
+                        MessageTone.SUCCESS.send(player, "会话已结束，区域已释放。")
+                    result.has("state") -> MessageTone.WARNING.send(player, "会话正在收尾。\n当前批次完成后停止。")
+                    else -> MessageTone.SUCCESS.send(player, "操作已完成。")
                 }
-                MessageTone.SUCCESS.send(player, message)
             }
         } }
     }
-    private fun action(label: String, command: String) = MessageAction(label, "点击执行 $command", ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
+    private fun action(label: String, command: String) = MessageAction(label, label, ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
 }
