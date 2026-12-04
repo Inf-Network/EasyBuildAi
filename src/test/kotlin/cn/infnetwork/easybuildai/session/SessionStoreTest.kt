@@ -31,7 +31,7 @@ class SessionStoreTest {
         assertEquals(session, restored.find(session.id))
         assertTrue(restored.conflicts(world, region))
         assertNull(restored.create(player, server, world, region))
-        assertEquals(1L, Files.list(directory).use { it.count() })
+        assertTrue(Files.exists(directory.resolve("sessions.properties.db")))
         val prompt = session.prompt("https://build.example.net/ebai")
         assertTrue(prompt.contains("https://build.example.net/ebai"))
         assertTrue(prompt.contains(session.id.toString()))
@@ -64,10 +64,11 @@ class SessionStoreTest {
     }
 
     @Test fun `persistence failure does not reserve region`() {
-        val parent = directory.resolve("blocked")
-        val store = SessionStore(parent.resolve("sessions.properties"))
-        Files.writeString(parent, "not a directory")
-        assertFailsWith<Exception> { store.create(player, server, world, region) }
+        val store = SessionStore(directory.resolve("sessions.properties"))
+        val session = BuildSession(UUID.randomUUID(), player, server, world, region)
+        assertFailsWith<IllegalStateException> {
+            store.db.transaction { store.save(session); error("Simulated storage transaction failure") }
+        }
         assertFalse(store.conflicts(world, region))
     }
 

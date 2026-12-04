@@ -28,10 +28,17 @@ repositories {
 
 dependencies {
     testImplementation(kotlin("test-junit5"))
+    testImplementation("org.spigotmc:spigot-api:1.21.11-R0.1-SNAPSHOT")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     compileOnly("org.spigotmc:spigot-api:1.21.11-R0.1-SNAPSHOT")
     compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.4.2")
     implementation("com.github.zrll12:CommandSystem:1.0")
+    implementation("org.jetbrains.exposed:exposed-core:0.58.0")
+    implementation("org.jetbrains.exposed:exposed-jdbc:0.58.0")
+    implementation("org.jetbrains.exposed:exposed-dao:0.58.0")
+    implementation("org.postgresql:postgresql:42.7.7")
+    testRuntimeOnly("org.xerial:sqlite-jdbc:3.50.3.0")
+    implementation("com.google.code.gson:gson:2.13.2")
     implementation(kotlin("stdlib"))
     implementation(kotlin("reflect"))
     implementation("com.mojang:brigadier:1.0.18")
@@ -66,6 +73,7 @@ tasks.shadowJar {
     archiveClassifier.set("")
     mergeServiceFiles()
     relocate("cc.vastsea.zrll.commandSystem", "cn.infnetwork.easybuildai.lib.commandSystem")
+    relocate("com.google.gson", "cn.infnetwork.easybuildai.lib.gson")
     relocate("com.mojang.brigadier", "cn.infnetwork.easybuildai.lib.brigadier")
 }
 
@@ -101,3 +109,27 @@ val apiJar by tasks.registering(Jar::class) {
     dependsOn(tasks.classes)
 }
 tasks.assemble { dependsOn(apiJar) }
+
+tasks.register<Test>("postgresIntegration") {
+    group = "verification"
+    description = "Exercise Exposed transactions against EBAI_TEST_PG_URL (isolated database, ebai_test user)."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching("*PostgresDatabaseTest") }
+    doFirst { require(!System.getenv("EBAI_TEST_PG_URL").isNullOrBlank()) { "Set EBAI_TEST_PG_URL to an isolated test database" } }
+}
+
+tasks.register<Exec>("constructionIntegration") {
+    group = "verification"
+    description = "Run actual MCP stdio against signed HTTP, PostgreSQL and a simulated world gateway."
+    dependsOn(tasks.shadowJar)
+    val jar = tasks.shadowJar.flatMap { it.archiveFile }
+    val classpath = configurations.compileClasspath
+    val launcher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+    doFirst {
+        require(!System.getenv("EBAI_TEST_PG_URL").isNullOrBlank()) { "Set EBAI_TEST_PG_URL" }
+        environment("JAVA_HOME", launcher.get().metadata.installationPath.asFile.absolutePath)
+        commandLine("node", "mcp/test/construction.mjs", jar.get().asFile.absolutePath, classpath.get().asPath)
+    }
+}
