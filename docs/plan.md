@@ -153,6 +153,14 @@ UUID 是会话标识。查询和施工还需要已绑定的身份及相应权限
 
 ### P3 验证记录
 
+- 2026 年 12 月 5 日收尾复核：JDK 21 下执行 `./gradlew clean check shadowJar apiJar pairingIntegration`
+  通过；补充跨重启回归后再次执行 `./gradlew check shadowJar apiJar` 通过。
+  普通测试 30 项通过、1 项 PostgreSQL 条件测试跳过；该条件测试在独立临时 PostgreSQL 集群中
+  通过 `./gradlew postgresIntegration constructionIntegration` 单独验证通过。
+  新增回归覆盖两版提交 ID 和父提交重启保留、已关闭会话恢复旧版、撤销后续新增位置、
+  保留人工修改，以及再次重启后 commit/restore 原请求重试不重复提交或入队。
+- 本次复核的 `npm test --prefix mcp`、`npm audit --prefix mcp`、`git diff --check` 均通过；
+  隔离 Paper 1.21.11 + WorldEdit 7.4.2 + 临时 PostgreSQL 烟测通过，未对原 `run/` 世界施工。
 - JDK 21、专用临时 PostgreSQL 下执行 `./gradlew clean check shadowJar apiJar pairingIntegration postgresIntegration constructionIntegration` 通过。
   普通测试共 28 项、0 失败；专用 PostgreSQL 事务任务 1 项、0 失败。
 - `npm test --prefix mcp` 通过 3 项测试组，覆盖循环/对称 recipe、NBT 往返和 Sponge v3 编码、

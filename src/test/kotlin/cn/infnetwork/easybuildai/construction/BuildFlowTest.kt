@@ -107,6 +107,58 @@ class BuildFlowTest {
             }
         }
     }
+    @Test fun `checkpoint identities and retry receipts survive restart before restoring an older version`() {
+        val world = FakeWorld()
+        val sessionId: UUID
+        val first: UUID
+        val second: UUID
+        val commitRequest = UUID.randomUUID()
+        val restoreRequest = UUID.randomUUID()
+        val restoreReceipt: String
+        store().use { s ->
+            val session = session(s); sessionId = session.id; val ops = BuildOperations(s)
+            engine(s, world).use { e ->
+                val a = plan(s, session, Voxel(0, 0, 0, "minecraft:stone"))
+                ops.execute(session, actor, a.id); drain(e, s)
+                first = UUID.fromString(ops.commit(session, actor, "first").get("commit_id").asString)
+                val b = plan(s, session, Voxel(0, 0, 0, "minecraft:dirt"),
+                    Voxel(1, 0, 0, "minecraft:stone"), Voxel(2, 0, 0, "minecraft:stone"))
+                ops.execute(session, actor, b.id); drain(e, s)
+                second = UUID.fromString(ops.retry(actor, sessionId, "commit", commitRequest, "second") {
+                    ops.commit(session, actor, "second")
+                }.get("commit_id").asString)
+            }
+            ops.finish(session)
+        }
+        store().use { s ->
+            val ops = BuildOperations(s); val session = assertNotNull(s.find(sessionId))
+            assertEquals("CLOSED", session.state)
+            assertEquals(listOf(first, second), ops.history(sessionId).map { it.id })
+            assertEquals(first, ops.history(sessionId).last().parent)
+            assertEquals(second.toString(), ops.retry(actor, sessionId, "commit", commitRequest, "second") {
+                error("must not create another checkpoint")
+            }.get("commit_id").asString)
+            world.blocks["2,0,0"] = "minecraft:dirt"
+            restoreReceipt = ops.retry(actor, sessionId, "restore", restoreRequest, first.toString()) {
+                ops.restore(session, actor, first)
+            }.toString()
+            engine(s, world).use { drain(it, s) }
+            assertEquals("minecraft:stone", world.blocks["0,0,0"])
+            assertEquals("minecraft:air", world.blocks["1,0,0"])
+            assertEquals("minecraft:dirt", world.blocks["2,0,0"])
+            assertEquals(1, ops.tasks(sessionId).last().conflicts)
+        }
+        store().use { s ->
+            val ops = BuildOperations(s)
+            assertEquals(restoreReceipt, ops.retry(actor, sessionId, "restore", restoreRequest, first.toString()) {
+                error("must not enqueue another restore")
+            }.toString())
+            assertEquals(1, ops.tasks(sessionId).count { it.kind == "RESTORE" })
+            assertEquals(listOf(first, second), ops.history(sessionId).map { it.id })
+            assertEquals("CLOSED", s.find(sessionId)?.state)
+        }
+    }
+
     @Test fun `restart interrupts queued tasks without rerunning and rollback preserves later manual edits`() {
         val id: UUID; val taskId: UUID
         val world = FakeWorld()
