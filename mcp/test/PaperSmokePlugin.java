@@ -30,7 +30,7 @@ public final class PaperSmokePlugin extends JavaPlugin {
         }, 20);
     }
     private void start() throws Exception {
-        var database = new BuildDatabase(DatabaseHelper.Companion.postgres(System.getProperty("ebai.test.db"), "ebai_test", ""));
+        var database = new BuildDatabase(DatabaseHelper.Companion.connect("jdbc:postgresql://" + System.getProperty("ebai.test.db"), "ebai_test", ""));
         store = new SessionStore(getDataFolder().toPath().resolve("legacy.properties"), database);
         operations = new BuildOperations(store);
         var world = Bukkit.getWorlds().getFirst();

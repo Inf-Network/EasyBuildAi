@@ -17,7 +17,7 @@ class ConstructionHarness {
         var actor = UUID.randomUUID();
         String address = args[1];
         var pairing = new PairingService(serverId, address, root.resolve("keys.properties"), Clock.systemUTC());
-        var database = new BuildDatabase(DatabaseHelper.Companion.postgres(args[2], "ebai_test", ""));
+        var database = new BuildDatabase(DatabaseHelper.Companion.connect("jdbc:postgresql://" + args[2], "ebai_test", ""));
         try (var store = new SessionStore(root.resolve("sessions.properties"), database)) {
             var session = store.create(actor, serverId, UUID.randomUUID(), new BuildRegion(0, 0, 0, 31, 15, 23));
             var operations = new BuildOperations(store);

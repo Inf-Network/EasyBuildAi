@@ -13,13 +13,10 @@ approval:
   timeout-millis: 5000
   # Diagnostics only: disabled / allow / deny / error / timeout.
   test-provider: disabled
-# 默认使用插件数据目录中的 SQLite；PostgreSQL 需显式设置 type: postgresql。
-# PostgreSQL url 与 McGis 一致，不含 jdbc:postgresql:// 前缀。
+# JDBC URL 决定使用哪个数据库。${dataFolder} 会替换为插件数据目录的绝对路径。
 database:
-  type: sqlite
-  file: easybuildai.db
-  url: localhost:5432/easybuildai
-  username: easybuildai
+  url: 'jdbc:sqlite:${dataFolder}/easybuildai.db'
+  username: ''
   password: ''
 build:
   max-plan-blocks: 32768

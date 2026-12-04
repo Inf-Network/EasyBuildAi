@@ -1,23 +1,24 @@
 package cn.infnetwork.easybuildai.storage
 
 import cn.infnetwork.easybuildai.construction.BuildDatabase
+import org.bukkit.configuration.file.YamlConfiguration
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertTrue
 
 class DatabaseConfigurationTest {
     @TempDir lateinit var root: Path
-    @Test fun `sqlite configuration ignores unavailable postgres and creates persistent local file`() {
-        val helper = DatabaseHelper.configured("sqlite", root, "nested/easybuildai.db", "unavailable:1/no", "missing", "")
-        BuildDatabase(helper).use { db -> db.transaction { db.markImported() } }
-        assertTrue(Files.isRegularFile(root.resolve("nested/easybuildai.db")))
-        BuildDatabase(DatabaseHelper.sqlite(root.resolve("nested/easybuildai.db"))).use { assertTrue(it.imported()) }
-    }
-    @Test fun `unknown types and escaping file paths are rejected`() {
-        for (file in listOf("../outside.db", "", "/tmp/outside.db")) assertFailsWith<IllegalArgumentException> {
-            DatabaseHelper.configured("sqlite", root, file, "", "", "")
+
+    @Test fun `shipped database configuration opens and persists SQLite via Exposed`() {
+        val config = requireNotNull(javaClass.getResourceAsStream("/config.yml")).bufferedReader().use {
+            YamlConfiguration.loadConfiguration(it)
         }
-        assertFailsWith<IllegalArgumentException> { DatabaseHelper.configured("other", root, "test.db", "", "", "") }
+        val url = requireNotNull(config.getString("database.url")).replace("\${dataFolder}", root.toString())
+        BuildDatabase(DatabaseHelper.connect(url, config.getString("database.username").orEmpty(),
+            config.getString("database.password").orEmpty())).use { db -> db.transaction { db.markImported() } }
+        assertTrue(Files.isRegularFile(root.resolve("easybuildai.db")))
+        BuildDatabase(DatabaseHelper.connect(url)).use { assertTrue(it.imported()) }
     }
 }

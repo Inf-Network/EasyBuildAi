@@ -84,5 +84,5 @@ internal class BuildDatabase(private val helper: DatabaseHelper) : AutoCloseable
 
 private fun sqliteHelper(path: Path): DatabaseHelper {
     Files.createDirectories(path.parent)
-    return DatabaseHelper.sqlite(path)
+    return DatabaseHelper.connect("jdbc:sqlite:${path.toAbsolutePath()}")
 }

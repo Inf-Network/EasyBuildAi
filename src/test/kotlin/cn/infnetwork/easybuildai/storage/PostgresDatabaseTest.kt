@@ -15,7 +15,7 @@ import kotlin.test.*
 @EnabledIfEnvironmentVariable(named = "EBAI_TEST_PG_URL", matches = ".+")
 class PostgresDatabaseTest {
     @TempDir lateinit var root: Path
-    private fun database() = BuildDatabase(DatabaseHelper.postgres(System.getenv("EBAI_TEST_PG_URL"), "ebai_test", ""))
+    private fun database() = BuildDatabase(DatabaseHelper.connect("jdbc:postgresql://${System.getenv("EBAI_TEST_PG_URL")}", "ebai_test", ""))
     @Test fun `postgres transaction retry checkpoint and restart preserve identity`() {
         val sessionId: UUID
         val request = UUID.randomUUID()

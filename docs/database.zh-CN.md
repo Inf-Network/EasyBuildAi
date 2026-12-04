@@ -1,23 +1,21 @@
 # 数据库配置与迁移
 
-P3 按 McGis 的 `DatabaseHelper` + Exposed 模式组织持久化，默认使用 SQLite，可选 PostgreSQL。
-缺省或未填写 `database.type` 时使用 SQLite，文件为 `plugins/EasyBuildAi/easybuildai.db`。
-保留 DatabaseHelper + Exposed 模式，不需要安装数据库服务。旧配置即使存在 PostgreSQL 的 url/用户名，
-只要没有显式设置 type，也会使用 SQLite。切换数据库不会自动复制原数据库中的历史。
+数据库沿用 McGis 的 `DatabaseHelper` + Exposed 模式，通过 `database.url`、`username` 和 `password` 配置连接。Exposed 根据完整 JDBC URL 选择驱动和方言，插件随包提供 SQLite 和 PostgreSQL 驱动。
+
+默认配置使用 SQLite，`${dataFolder}` 会替换为插件数据目录的绝对路径。默认数据文件仍为 `plugins/EasyBuildAi/easybuildai.db`。
 
 ```yaml
 database:
-  type: sqlite
-  file: easybuildai.db
+  url: 'jdbc:sqlite:${dataFolder}/easybuildai.db'
+  username: ''
+  password: ''
 ```
 
-SQLite 文件必须位于插件数据目录内，关闭服务端后备份该文件。使用 PostgreSQL 时显式设置
-`type: postgresql`，连接字段继续参考 McGis。`database.url` 不包含 `jdbc:postgresql://` 前缀，用户名、密码分开配置：
+从旧配置升级时，将 `type` 和 `file` 换成对应的 JDBC URL。使用旧版自定义 SQLite 文件名时，把它填到 `jdbc:sqlite:${dataFolder}/` 后。使用 PostgreSQL 时，在原地址前加上 `jdbc:postgresql://`。切换数据库不会复制已有历史。
 
 ```yaml
 database:
-  type: postgresql
-  url: localhost:5432/easybuildai?sslmode=disable
+  url: 'jdbc:postgresql://localhost:5432/easybuildai?sslmode=disable'
   username: easybuildai
   password: '替换为实际密码'
 ```
