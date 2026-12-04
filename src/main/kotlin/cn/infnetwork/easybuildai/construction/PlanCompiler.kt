@@ -5,9 +5,11 @@ import com.google.gson.JsonObject
 import java.util.UUID
 
 internal class PlanCompiler(private val maxBlocks: Int, private val maxChunks: Int) {
+    init { require(maxBlocks in 1..32768 && maxChunks in 1..1024) { "Invalid plan limits" } }
+
     fun compile(session: BuildSession, input: JsonObject, canonical: (String) -> String): Plan {
         require(input.keySet().all { it in setOf("version", "blocks") }) { "Unsupported plan field" }
-        require(input.get("version")?.asInt == 1) { "Plan version must be 1" }
+        require(input.get("version")?.let { it.isJsonPrimitive && it.asJsonPrimitive.isNumber && it.asString == "1" } == true) { "Plan version must be 1" }
         val blocks = input.getAsJsonArray("blocks") ?: error("Missing blocks")
         require(blocks.size() in 1..maxBlocks) { "计划方块数须在 1..$maxBlocks 内" }
         val seen = hashSetOf<String>()

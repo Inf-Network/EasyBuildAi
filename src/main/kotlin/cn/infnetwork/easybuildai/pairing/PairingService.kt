@@ -20,6 +20,7 @@ internal class PairingService(
     private data class Challenge(val player: UUID, val keyId: String, val action: String, val expires: Long)
 
     data class Authentication(val player: UUID, val status: String)
+    data class BuildAuthentication(val player: UUID, val binding: Pair<String, Long>)
     data class Confirmation(val player: UUID, val request: String)
     private val invitations = mutableMapOf<String, Invitation>()
     private val pending = mutableMapOf<String, Pending>()
@@ -105,6 +106,18 @@ internal class PairingService(
         ) return null
         challenges.remove(nonce)
         return Authentication(player, if (keys.getProperty(player.toString()) == key) "connected" else "pending")
+    }
+
+    @Synchronized
+    fun authenticateBuild(nonce: String, proof: String, session: UUID, request: UUID, raw: String): BuildAuthentication? {
+        prune()
+        val challenge = challenges[nonce] ?: return null
+        if (challenge.action != "build") return null
+        val key = keyFor(challenge.player, challenge.keyId, "build") ?: return null
+        if (!SignedRequest.verify(key, proof, serverId.toString(), audience, challenge.player.toString(),
+                challenge.keyId, "build", "POST", "/v1/build", nonce, session.toString(), request.toString(), SignedRequest.digest(raw))) return null
+        challenges.remove(nonce)
+        return BuildAuthentication(challenge.player, requireNotNull(binding(challenge.player)))
     }
 
     private fun keyFor(player: UUID, keyId: String, action: String): String? {

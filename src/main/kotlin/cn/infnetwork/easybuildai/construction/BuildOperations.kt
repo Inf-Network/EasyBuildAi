@@ -19,7 +19,7 @@ internal class BuildOperations(val store: SessionStore) {
                 addProperty("id", task.id.toString()); addProperty("kind", task.kind)
                 addProperty("state", task.state); addProperty("cursor", task.cursor)
                 addProperty("total", task.blocks.size); addProperty("conflicts", task.conflicts)
-                addProperty("error", task.error)
+                addProperty("error", task.error); addProperty("unconfirmed", task.pending.size)
             }
         }))
     }
@@ -57,7 +57,8 @@ internal class BuildOperations(val store: SessionStore) {
     fun commit(session: BuildSession, actor: UUID, message: String): JsonObject {
         require(!store.busy(session.id)) { "会话仍有施工或回溯任务" }
         require(message.length <= 256) { "提交说明最多 256 字符" }
-        val states = linkedMapOf<String, String>()
+        require(tasks(session.id).none { it.pending.isNotEmpty() }) { "存在未确认批次，请先回滚对应的中断或失败任务" }
+        val states = db.get("base", session.id, ManagedBaseline::class.java)?.states.orEmpty().toMutableMap()
         tasks(session.id).forEach { task -> task.journal.forEach { states[it.block.key()] = it.after } }
         val commit = Checkpoint(UUID.randomUUID(), session.id, history(session.id).lastOrNull()?.id, actor,
             System.currentTimeMillis(), message, states)
@@ -66,26 +67,29 @@ internal class BuildOperations(val store: SessionStore) {
         return result("commit_id", commit.id.toString())
     }
     fun restore(session: BuildSession, actor: UUID, commitId: UUID): JsonObject {
+        require(session.state != "FINISHING") { "会话正在收尾" }
         require(!store.busy(session.id)) { "请先等待或结束当前任务" }
         require(!store.conflicts(session.world, session.region, session.id)) { "回溯区域与其他活动会话重叠" }
         val commit = requireNotNull(db.get("commit", commitId, Checkpoint::class.java)) { "提交不存在" }
         require(commit.session == session.id) { "提交不属于该会话" }
-        val originals = linkedMapOf<String, String>()
-        val expected = linkedMapOf<String, String>()
+        require(tasks(session.id).none { it.pending.isNotEmpty() }) { "存在未确认批次，请先回滚对应任务" }
+        val originals = db.get("base", session.id, ManagedBaseline::class.java)?.states.orEmpty().toMutableMap()
+        val expected = originals.toMutableMap()
         tasks(session.id).forEach { t -> t.journal.forEach { c -> originals.putIfAbsent(c.block.key(), c.before); expected[c.block.key()] = c.after } }
         val blocks = originals.map { (key, original) -> voxel(key, commit.states[key] ?: original) }
         require(blocks.isNotEmpty()) { "没有可回溯的方块" }
         return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, null, "RESTORE", blocks, expected))
     }
     fun rollback(session: BuildSession, actor: UUID, taskId: UUID): JsonObject {
+        require(session.state != "FINISHING") { "会话正在收尾" }
         require(!store.busy(session.id)) { "请先等待或结束当前任务" }
         require(!store.conflicts(session.world, session.region, session.id)) { "回滚区域与其他活动会话重叠" }
         val source = requireNotNull(db.get("task", taskId, BuildTask::class.java)) { "任务不存在" }
         require(source.session == session.id) { "任务不属于该会话" }
-        val changes = source.journal.associateBy { it.block.key() }
+        val changes = (source.journal + source.pending).associateBy { it.block.key() }
         require(changes.isNotEmpty()) { "任务没有可回滚记录" }
         return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, null, "ROLLBACK",
-            changes.values.map { it.block.copy(state = it.before) }, changes.mapValues { it.value.after }))
+            changes.values.map { it.block.copy(state = it.before) }, changes.mapValues { it.value.after }, source = source.id))
     }
     fun delete(id: UUID, source: String) {
         require(!store.busy(id)) { "会话仍有任务，请先 finish 并等待任务停止" }

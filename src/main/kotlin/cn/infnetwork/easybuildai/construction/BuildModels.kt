@@ -11,7 +11,7 @@ internal data class BuildTask(
     val id: UUID, val session: UUID, val actor: UUID, val plan: UUID?, val kind: String,
     val blocks: List<Voxel>, val expected: Map<String, String> = emptyMap(),
     val state: String = "QUEUED", val cursor: Int = 0, val conflicts: Int = 0,
-    val journal: List<Change> = emptyList(), val error: String = "", val stopRequested: Boolean = false,
+    val journal: List<Change> = emptyList(), val pending: List<Change> = emptyList(), val source: UUID? = null, val error: String = "", val stopRequested: Boolean = false,
     val created: Long = System.currentTimeMillis(),
 ) {
     fun busy(): Boolean = state in setOf("QUEUED", "VALIDATING", "RUNNING")
@@ -21,3 +21,5 @@ internal data class Checkpoint(
     val message: String, val states: Map<String, String>,
 )
 internal data class Receipt(val session: UUID, val digest: String, val result: String)
+
+internal data class ManagedBaseline(val states: Map<String, String>)

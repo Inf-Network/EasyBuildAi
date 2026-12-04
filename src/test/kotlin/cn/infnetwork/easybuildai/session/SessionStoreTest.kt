@@ -72,6 +72,24 @@ class SessionStoreTest {
         assertFalse(store.conflicts(world, region))
     }
 
+    @Test fun `P2 properties migrate once and renamed closed sessions survive restart`() {
+        val path = directory.resolve("sessions.properties")
+        val id = UUID.randomUUID()
+        Files.writeString(path, "version=1\n$id=$player,$server,$world,-20,-10,4,11,5,27\n")
+        SessionStore(path).use { store ->
+            val migrated = assertNotNull(store.find(id))
+            assertEquals(region, migrated.region)
+            store.save(migrated.copy(name = "我的城堡", state = "CLOSED"))
+        }
+        assertTrue(Files.exists(path))
+        Files.writeString(path, "a changed legacy backup is never imported twice")
+        SessionStore(path).use { store ->
+            assertEquals("我的城堡", store.find(id)?.name)
+            assertEquals("CLOSED", store.find(id)?.state)
+            assertFalse(store.conflicts(world, region))
+        }
+    }
+
     @Test fun `corrupt storage fails closed rather than forgetting occupied regions`() {
         val path = directory.resolve("sessions.properties")
         Files.writeString(path, "version=1\n${UUID.randomUUID()}=broken\n")

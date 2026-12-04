@@ -26,8 +26,8 @@ getServer().getServicesManager().register(BuildAuthorizationProvider.class, requ
 
 `BuildAuthorizationRequest` 和 `BuildRegion` 为 Java record，所有字段不可变。
 请求包含玩家、服务器、世界 UUID、世界绝对坐标闭区间及操作类型。
-`CREATE_SESSION` 在创建会话时调用；`EXECUTE_PLAN` 为 P3 正式写入前再次审批预留，
-P2 不会发出此操作。区域两端均包含，尺寸使用 long 计算。
+`CREATE_SESSION` 在创建会话时调用；`EXECUTE_PLAN` 在施工、回溯或回滚的首次世界写入前再次调用。
+区域两端均包含，尺寸使用 long 计算。
 
 EasyBuildAi 从 `ServicesManager.getRegistrations` 获取所有注册项。每项按优先级
 从高到低执行，同级按插件名称的自然顺序排序；同一插件同级多次注册时按注册集合顺序执行，

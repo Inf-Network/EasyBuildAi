@@ -21,7 +21,7 @@ internal data class BuildSession(
             "整个建造需求完成后调用 finish 结束会话。我的建造需求是："
 }
 
-/** P2 properties are imported once and retained as a backup. New state lives in SQLite. */
+/** P2 properties are imported once and retained as a backup. Production state is managed by Exposed/PostgreSQL. */
 internal class SessionStore(path: Path, val db: BuildDatabase = BuildDatabase(path.resolveSibling(path.fileName.toString() + ".db"))) : AutoCloseable {
     init {
         try {

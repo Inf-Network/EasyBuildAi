@@ -112,7 +112,7 @@ internal class BuildEngine(
         applied = 0
         appliedChanges.clear()
         // Include all potential writes before touching the world, including an interrupted batch.
-        val durable = current.copy(journal = current.journal + changes)
+        val durable = current.copy(pending = changes)
         persist(durable) { prepared = changes }
     }
     private fun apply(current: BuildTask, session: BuildSession) {
@@ -130,9 +130,9 @@ internal class BuildEngine(
             applied++; count++
         }
         if (applied != changes.size) return
-        val retained = current.journal.dropLast(changes.size) + appliedChanges
+        val retained = current.journal + appliedChanges
         val advanced = current.copy(cursor = current.cursor + preparedCount,
-            conflicts = current.conflicts + preparedConflicts, journal = retained)
+            conflicts = current.conflicts + preparedConflicts, journal = retained, pending = emptyList())
         prepared = null
         persist(advanced)
     }
@@ -142,6 +142,16 @@ internal class BuildEngine(
     private fun persist(value: BuildTask, done: () -> Unit = {}) {
         pending = CompletableFuture.runAsync({
             store.db.transaction {
+                if (value.pending.isNotEmpty()) {
+                    val baseline = store.db.get("base", value.session, ManagedBaseline::class.java)?.states.orEmpty().toMutableMap()
+                    value.pending.forEach { baseline.putIfAbsent(it.block.key(), it.before) }
+                    store.db.put("base", value.session, value.session, ManagedBaseline(baseline))
+                }
+                if (value.state == "COMPLETED" && value.kind == "ROLLBACK") value.source?.let { id ->
+                    store.db.get("task", id, BuildTask::class.java)?.let {
+                        store.db.put("task", id, it.session, it.copy(pending = emptyList()))
+                    }
+                }
                 val marked = store.db.get("task", value.id, BuildTask::class.java)?.stopRequested == true
                 store.db.put("task", value.id, value.session, value.copy(stopRequested = value.stopRequested || marked))
                 store.find(value.session)?.let {

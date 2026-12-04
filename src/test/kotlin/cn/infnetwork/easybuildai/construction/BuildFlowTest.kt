@@ -138,6 +138,44 @@ class BuildFlowTest {
             assertNull(s.find(session.id)); assertTrue(ops.history(session.id).isEmpty())
         }
     }
+    @Test fun `retention only enables for explicit positive integers and never removes busy sessions`() {
+        for (value in listOf(null, "", " ", 0, "0")) assertEquals(0, HistoryRetention.parse(value))
+        assertEquals(30, HistoryRetention.parse(30))
+        for (value in listOf(-1, 1.5, "1.5", "forever")) assertFails { HistoryRetention.parse(value) }
+        store().use { s ->
+            val session = session(s); val ops = BuildOperations(s)
+            val p = plan(s, session, Voxel(0, 0, 0, "minecraft:stone"))
+            ops.execute(session, actor, p.id)
+            val future = System.currentTimeMillis() + 172800000
+            assertTrue(ops.clean(1, future).isEmpty())
+            assertNotNull(s.find(session.id))
+            ops.finish(session)
+            assertEquals(listOf(session.id), ops.clean(1, future))
+        }
+    }
+
+    @Test fun `unconfirmed crash batch cannot enter checkpoint until rollback reconciles it`() {
+        store().use { s ->
+            val session = session(s); val world = FakeWorld(); val ops = BuildOperations(s)
+            val voxel = Voxel(0, 0, 0, "minecraft:stone")
+            val task = BuildTask(UUID.randomUUID(), session.id, actor, null, "BUILD", listOf(voxel),
+                state = "RUNNING", pending = listOf(Change(voxel, "minecraft:air", "minecraft:stone")))
+            s.db.put("task", task.id, session.id, task)
+            s.db.put("base", session.id, session.id, ManagedBaseline(mapOf(voxel.key() to "minecraft:air")))
+            // Simulates a crash after the world write but before its completion transaction.
+            world.blocks[voxel.key()] = "minecraft:stone"
+            engine(s, world).use { e ->
+                e.recover()
+                assertFailsWith<IllegalArgumentException> { ops.commit(session, actor, "unsafe") }
+                ops.rollback(session, actor, task.id); drain(e, s)
+                assertEquals("minecraft:air", world.blocks[voxel.key()])
+                assertTrue(ops.tasks(session.id).first().pending.isEmpty())
+                ops.commit(session, actor, "reconciled")
+                assertEquals("minecraft:air", ops.history(session.id).single().states[voxel.key()])
+            }
+        }
+    }
+
     @Test fun `shared chunk tasks are serial and block write budget holds per tick`() {
         store().use { s ->
             val session = session(s); val world = FakeWorld(); val ops = BuildOperations(s)
