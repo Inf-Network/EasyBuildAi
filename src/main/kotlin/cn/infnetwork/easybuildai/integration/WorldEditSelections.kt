@@ -4,6 +4,7 @@ import com.sk89q.worldedit.IncompleteRegionException
 import com.sk89q.worldedit.WorldEdit
 import com.sk89q.worldedit.bukkit.BukkitAdapter
 import com.sk89q.worldedit.math.BlockVector3
+import com.sk89q.worldedit.regions.CuboidRegion
 import org.bukkit.entity.Player
 
 internal object WorldEditSelections {
@@ -25,6 +26,7 @@ internal object WorldEditSelections {
             region.height,
             region.length,
             region.volume,
+            region is CuboidRegion,
         )
     }
 
@@ -38,6 +40,7 @@ internal object WorldEditSelections {
         val height: Int,
         val length: Int,
         val volume: Long,
+        val cuboid: Boolean,
     )
 
     data class BlockPosition(val x: Int, val y: Int, val z: Int)

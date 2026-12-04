@@ -9,7 +9,7 @@
 ```
 
 Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-0.1.0-SNAPSHOT.jar`
-放入服务端 `plugins/` 后重启服务器。`-plain.jar` 不包含运行依赖，不能用于安装。
+放入服务端 `plugins/` 后重启服务器。`-plain.jar` 不包含运行依赖，不能用于安装。`-api.jar` 仅供第三方插件编译依赖，也不用于安装。
 
 ## 本地开发服
 
@@ -33,6 +33,8 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | `/easybuildai version` | 查看插件版本，支持控制台 | `easybuildai.command.version` | 所有人 |
 
 | `/easybuildai selection` | 查看自己的 WorldEdit 选区，仅限游戏内 | `easybuildai.command.selection` | 所有人 |
+| `/easybuildai start` | 审批当前长方体选区并创建施工会话 | `easybuildai.command.start` | 所有人 |
+| `/easybuildai status <uuid>` | 按 UUID 查看自己的施工会话原始范围 | `easybuildai.command.status` | 所有人 |
 
 别名为 `/ebai`，根命令帮助、参数解析和 Tab 补全交由 CommandSystem 处理。
 
@@ -86,3 +88,34 @@ npm run build --prefix mcp
 P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP、Node.js、OpenSSL
 及 JDK 21。该检查在两个临时 HTTPS 后端上启动实际 MCP stdio 进程，覆盖配对、确认、
 验签、挑战过期和并发重放。游戏内点击确认仍须在实际 Spigot 服务端验收。
+
+
+## P2：圈地与开工审批
+
+完成配对后，在**当前世界**使用 WorldEdit 的长方体选区（`//sel cuboid`），用 `//pos1` 和
+`//pos2` 标记范围，然后执行 `/ebai start`。玩家留在原世界。所有审批通过且会话保存成功后，
+点击「复制开工提示词」，在末尾补充建造需求。选区最小角对应 `(0, 0, 0)`；例如
+`32 × 16 × 24` 对应 `(0, 0, 0)` 到 `(31, 15, 23)`，包含两个端点。
+
+默认单边上限为 256、体积上限为 1,000,000 方块，可在 `config.yml` 的 `session.max-axis`
+和 `session.max-volume` 调整。必须位于世界高度、Minecraft 坐标限制和当前世界边界内；
+边界检查要求整个方块都在边界内。不完整、其他世界或非长方体选区会被拒绝。
+审批期间若配对、权限、世界或选区发生变化，需要重新开工。
+
+内置区域许可只禁止**同世界活动会话重叠**；没有第三方审批服务时不额外限制土地归属。
+有领地、地皮等保护需求的管理员应安装审批集成。外部审批按 Bukkit 服务优先级从高到低，
+同级按插件名称排序，全部允许才创建会话；拒绝、异常、超时或审批器变更均拒绝开工。
+每个审批器的超时由 `approval.timeout-millis` 控制（1–60000 毫秒，默认 5000）。
+外部审批使用有界后台线程池，不在游戏主线程等待；同一玩家只能有一个等待中的开工请求。
+保存前再次检查重叠，两个同时获批的重叠申请最多创建一个会话。
+
+会话保存于插件数据目录的 `sessions.properties`，重启后仍保留 UUID、玩家、服务器、世界和
+原始闭区间范围。可用 `/ebai status <uuid>` 查询自己的范围，需仍然完成配对。
+P2 只创建和审批会话；提示词提到的提交、施工、`finish` 与回滚将由 P3 实现，
+本阶段不会放置方块，也没有自动结束或释放活动区域的机制。
+
+管理员可在测试服设置 `approval.test-provider` 为 `allow`、`deny`、`error` 或 `timeout`
+并重启，以检查允许、拒绝、异常和超时；默认 `disabled`。测试审批器也通过 Bukkit
+ServicesManager 注册，不应在正式服启用。多服务顺序和拒绝后短路由自动化测试覆盖。
+
+第三方审批插件的 Java 接入、线程约束和 API 依赖方式见 [审批 API](docs/authorization-api.zh-CN.md)。

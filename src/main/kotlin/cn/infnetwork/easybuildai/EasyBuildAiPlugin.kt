@@ -8,6 +8,13 @@ import cn.infnetwork.easybuildai.command.EasyBuildAiCommand
 import cn.infnetwork.easybuildai.pairing.PairingCommands
 import cn.infnetwork.easybuildai.pairing.PairingHttp
 import cn.infnetwork.easybuildai.pairing.PairingService
+import cn.infnetwork.easybuildai.api.BuildAuthorizationProvider
+import cn.infnetwork.easybuildai.session.BuildApprovals
+import cn.infnetwork.easybuildai.session.RegionLimits
+import cn.infnetwork.easybuildai.session.SessionCommands
+import cn.infnetwork.easybuildai.session.SessionStore
+import cn.infnetwork.easybuildai.session.TestApprovalProvider
+import org.bukkit.plugin.ServicePriority
 import net.md_5.bungee.api.chat.ClickEvent
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.IOException
@@ -18,6 +25,8 @@ import java.util.UUID
 
 class EasyBuildAiPlugin : JavaPlugin() {
     private var pairingHttp: PairingHttp? = null
+    private var approvals: BuildApprovals? = null
+    private var sessionCommands: SessionCommands? = null
 
     override fun onEnable() {
         saveDefaultConfig()
@@ -38,6 +47,20 @@ class EasyBuildAiPlugin : JavaPlugin() {
         val commands = CommandSystem()
         commands.register(EasyBuildAiCommand(description.version))
         commands.register(PairingCommands(publicUrl, pairing))
+        val timeout = config.getLong("approval.timeout-millis", 5000)
+        val approvalService = BuildApprovals(timeout).also { approvals = it }
+        val testMode = config.getString("approval.test-provider", "disabled")!!
+        require(testMode in setOf("disabled", "allow", "deny", "error", "timeout")) { "Invalid test-provider" }
+        if (testMode != "disabled") {
+            logger.warning("测试审批器已启用：$testMode；正式服请设置 approval.test-provider: disabled。")
+            server.servicesManager.register(BuildAuthorizationProvider::class.java,
+                TestApprovalProvider(testMode, timeout + 1000), this, ServicePriority.Normal)
+        }
+        val store = SessionStore(dataFolder.toPath().resolve("sessions.properties"))
+        val limits = RegionLimits(config.getLong("session.max-axis", 256), config.getLong("session.max-volume", 1000000))
+        val sessions = SessionCommands(this, publicUrl, pairing, store, approvalService, limits)
+        sessionCommands = sessions
+        commands.register(sessions)
         commands.finalize(runner)
 
         val command = requireNotNull(getCommand("easybuildai")) {
@@ -49,6 +72,9 @@ class EasyBuildAiPlugin : JavaPlugin() {
     }
 
     override fun onDisable() {
+        sessionCommands?.close()
+        approvals?.close()
+        server.servicesManager.unregisterAll(this)
         pairingHttp?.close()
         pairingHttp = null
     }
