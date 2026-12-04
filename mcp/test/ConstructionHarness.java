@@ -1,7 +1,8 @@
 import cn.infnetwork.easybuildai.api.BuildRegion;
 import cn.infnetwork.easybuildai.construction.*;
 import cn.infnetwork.easybuildai.session.*;
-import cn.infnetwork.easybuildai.storage.DatabaseHelper;
+import org.jetbrains.exposed.sql.Database;
+import org.jetbrains.exposed.sql.transactions.ThreadLocalTransactionManager;
 import cn.infnetwork.easybuildai.pairing.*;
 import cn.infnetwork.easybuildai.lib.gson.*;
 import java.nio.file.Path;
@@ -17,7 +18,8 @@ class ConstructionHarness {
         var actor = UUID.randomUUID();
         String address = args[1];
         var pairing = new PairingService(serverId, address, root.resolve("keys.properties"), Clock.systemUTC());
-        var database = new BuildDatabase(DatabaseHelper.Companion.connect("jdbc:postgresql://" + args[2], "ebai_test", ""));
+        var database = new BuildDatabase(Database.Companion.connect("jdbc:postgresql://" + args[2], "org.postgresql.Driver", "ebai_test", "", connection -> kotlin.Unit.INSTANCE,
+            null, new org.jetbrains.exposed.jdbc.ExposedConnectionImpl(), db -> new ThreadLocalTransactionManager(db, null)));
         try (var store = new SessionStore(root.resolve("sessions.properties"), database)) {
             var session = store.create(actor, serverId, UUID.randomUUID(), new BuildRegion(0, 0, 0, 31, 15, 23));
             var operations = new BuildOperations(store);

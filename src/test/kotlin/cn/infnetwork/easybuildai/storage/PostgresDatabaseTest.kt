@@ -6,6 +6,7 @@ import cn.infnetwork.easybuildai.construction.BuildOperations
 import cn.infnetwork.easybuildai.construction.Plan
 import cn.infnetwork.easybuildai.construction.Voxel
 import cn.infnetwork.easybuildai.session.SessionStore
+import org.jetbrains.exposed.sql.Database
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -15,7 +16,7 @@ import kotlin.test.*
 @EnabledIfEnvironmentVariable(named = "EBAI_TEST_PG_URL", matches = ".+")
 class PostgresDatabaseTest {
     @TempDir lateinit var root: Path
-    private fun database() = BuildDatabase(DatabaseHelper.connect("jdbc:postgresql://${System.getenv("EBAI_TEST_PG_URL")}", "ebai_test", ""))
+    private fun database() = BuildDatabase(Database.connect("jdbc:postgresql://${System.getenv("EBAI_TEST_PG_URL")}", user = "ebai_test", password = ""))
     @Test fun `postgres transaction retry checkpoint and restart preserve identity`() {
         val sessionId: UUID
         val request = UUID.randomUUID()

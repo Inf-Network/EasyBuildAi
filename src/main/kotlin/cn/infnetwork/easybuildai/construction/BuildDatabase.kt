@@ -3,10 +3,10 @@ package cn.infnetwork.easybuildai.construction
 import cn.infnetwork.easybuildai.storage.BuildAudit
 import cn.infnetwork.easybuildai.storage.BuildMetadata
 import cn.infnetwork.easybuildai.storage.BuildObjects
-import cn.infnetwork.easybuildai.storage.DatabaseHelper
 import com.google.gson.Gson
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.transactions.TransactionManager
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.nio.file.Files
 import java.nio.file.Path
@@ -15,7 +15,7 @@ import java.util.UUID
 /** Exposed transactions publish an immutable read snapshot only after commit.
  * Main-thread lookups never wait for a remote database query or a write transaction.
  */
-internal class BuildDatabase(private val helper: DatabaseHelper) : AutoCloseable {
+internal class BuildDatabase(private val database: Database) : AutoCloseable {
     companion object { val json = Gson() }
     private data class Entry(val kind: String, val key: String, val session: UUID, val payload: String, @Volatile var decoded: Any? = null)
     private val lock = Any()
@@ -25,7 +25,7 @@ internal class BuildDatabase(private val helper: DatabaseHelper) : AutoCloseable
     private var importing = false
     constructor(path: Path) : this(sqliteHelper(path))
     init {
-        transaction(helper.database) {
+        transaction(database) {
             SchemaUtils.create(BuildObjects, BuildMetadata, BuildAudit)
             val version = BuildMetadata.selectAll().where { BuildMetadata.key eq "schema" }.singleOrNull()?.get(BuildMetadata.value)
             require(version == null || version == "1") { "Unsupported construction schema" }
@@ -44,7 +44,7 @@ internal class BuildDatabase(private val helper: DatabaseHelper) : AutoCloseable
             staged.set(next)
             importing = false
             try {
-                val result = transaction(helper.database) { maxAttempts = 1; block() }
+                val result = transaction(database) { maxAttempts = 1; block() }
                 snapshot = next
                 if (importing) imported = true
                 result
@@ -79,10 +79,10 @@ internal class BuildDatabase(private val helper: DatabaseHelper) : AutoCloseable
         requireNotNull(staged.get()).entries.removeIf { it.value.session == id }
         BuildAudit.insert { it[time] = System.currentTimeMillis(); it[session] = id; it[BuildAudit.origin] = source }
     }
-    override fun close() = helper.close()
+    override fun close() = TransactionManager.closeAndUnregister(database)
 }
 
-private fun sqliteHelper(path: Path): DatabaseHelper {
+private fun sqliteHelper(path: Path): Database {
     Files.createDirectories(path.parent)
-    return DatabaseHelper.connect("jdbc:sqlite:${path.toAbsolutePath()}")
+    return Database.connect("jdbc:sqlite:${path.toAbsolutePath()}")
 }

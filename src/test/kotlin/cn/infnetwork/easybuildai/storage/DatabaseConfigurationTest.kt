@@ -15,10 +15,10 @@ class DatabaseConfigurationTest {
         val config = requireNotNull(javaClass.getResourceAsStream("/config.yml")).bufferedReader().use {
             YamlConfiguration.loadConfiguration(it)
         }
-        val url = requireNotNull(config.getString("database.url")).replace("\${dataFolder}", root.toString())
-        BuildDatabase(DatabaseHelper.connect(url, config.getString("database.username").orEmpty(),
-            config.getString("database.password").orEmpty())).use { db -> db.transaction { db.markImported() } }
+        DatabaseHelper.initialize(config, root.toFile())
+        BuildDatabase(DatabaseHelper.database).use { db -> db.transaction { db.markImported() } }
         assertTrue(Files.isRegularFile(root.resolve("easybuildai.db")))
-        BuildDatabase(DatabaseHelper.connect(url)).use { assertTrue(it.imported()) }
+        DatabaseHelper.initialize(config, root.toFile())
+        BuildDatabase(DatabaseHelper.database).use { assertTrue(it.imported()) }
     }
 }

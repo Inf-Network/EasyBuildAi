@@ -1,7 +1,8 @@
 import cn.infnetwork.easybuildai.api.BuildRegion;
 import cn.infnetwork.easybuildai.construction.*;
 import cn.infnetwork.easybuildai.session.*;
-import cn.infnetwork.easybuildai.storage.DatabaseHelper;
+import org.jetbrains.exposed.sql.Database;
+import org.jetbrains.exposed.sql.transactions.ThreadLocalTransactionManager;
 import com.sk89q.worldedit.extent.clipboard.io.BuiltInClipboardFormat;
 import com.sk89q.worldedit.math.BlockVector3;
 import org.bukkit.Bukkit;
@@ -30,7 +31,8 @@ public final class PaperSmokePlugin extends JavaPlugin {
         }, 20);
     }
     private void start() throws Exception {
-        var database = new BuildDatabase(DatabaseHelper.Companion.connect("jdbc:postgresql://" + System.getProperty("ebai.test.db"), "ebai_test", ""));
+        var database = new BuildDatabase(Database.Companion.connect("jdbc:postgresql://" + System.getProperty("ebai.test.db"), "org.postgresql.Driver", "ebai_test", "", connection -> kotlin.Unit.INSTANCE,
+            null, new org.jetbrains.exposed.jdbc.ExposedConnectionImpl(), db -> new ThreadLocalTransactionManager(db, null)));
         store = new SessionStore(getDataFolder().toPath().resolve("legacy.properties"), database);
         operations = new BuildOperations(store);
         var world = Bukkit.getWorlds().getFirst();
