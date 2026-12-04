@@ -1,0 +1,112 @@
+package cn.infnetwork.easybuildai.construction
+
+import cn.infnetwork.easybuildai.session.BuildSession
+import cn.infnetwork.easybuildai.session.SessionStore
+import com.google.gson.JsonObject
+import java.util.UUID
+
+internal class BuildOperations(val store: SessionStore) {
+    private val db get() = store.db
+    fun tasks(session: UUID): List<BuildTask> = db.list("task", BuildTask::class.java, session)
+    fun history(session: UUID): List<Checkpoint> = db.list("commit", Checkpoint::class.java, session)
+    fun access(actor: UUID, id: UUID, bypass: Boolean = false): BuildSession = requireNotNull(store.find(id)) { "找不到施工会话" }.also {
+        require(it.player == actor || bypass) { "没有访问该会话的权限" }
+    }
+    fun status(id: UUID): JsonObject = JsonObject().apply {
+        add("session", BuildDatabase.json.toJsonTree(requireNotNull(store.find(id))))
+        add("tasks", BuildDatabase.json.toJsonTree(tasks(id).map { task ->
+            JsonObject().apply {
+                addProperty("id", task.id.toString()); addProperty("kind", task.kind)
+                addProperty("state", task.state); addProperty("cursor", task.cursor)
+                addProperty("total", task.blocks.size); addProperty("conflicts", task.conflicts)
+                addProperty("error", task.error)
+            }
+        }))
+    }
+    fun retry(actor: UUID, session: UUID, action: String, request: UUID, digest: String, operation: () -> JsonObject): JsonObject = db.transaction {
+        val key = "$actor:$session:$action:$request"
+        val previous = db.getText("receipt", key)?.let { BuildDatabase.json.fromJson(it, Receipt::class.java) }
+        if (previous != null) {
+            require(previous.digest == digest) { "请求 ID 已用于不同负载" }
+            BuildDatabase.json.fromJson(previous.result, JsonObject::class.java)
+        } else operation().also {
+            db.putText("receipt", key, session, BuildDatabase.json.toJson(Receipt(session, digest, it.toString())))
+        }
+    }
+    fun plan(plan: Plan): JsonObject {
+        require(store.find(plan.session)?.state == "ACTIVE") { "会话已收尾，不能提交计划" }
+        db.put("plan", plan.id, plan.session, plan)
+        touch(plan.session)
+        return result("plan_id", plan.id.toString()).apply { addProperty("blocks", plan.blocks.size); addProperty("chunks", plan.chunks) }
+    }
+    fun execute(session: BuildSession, actor: UUID, planId: UUID): JsonObject {
+        require(session.state == "ACTIVE") { "会话已收尾" }
+        val plan = requireNotNull(db.get("plan", planId, Plan::class.java)) { "计划不存在" }
+        require(plan.session == session.id) { "计划不属于该会话" }
+        tasks(session.id).firstOrNull { it.plan == planId }?.let { return result("task_id", it.id.toString()) }
+        return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, plan.id, "BUILD", plan.blocks))
+    }
+    fun finish(session: BuildSession): JsonObject {
+        tasks(session.id).filter { it.busy() }.forEach {
+            db.put("task", it.id, session.id, it.copy(state = if (it.state == "QUEUED") "STOPPED" else it.state, stopRequested = true))
+        }
+        val state = if (store.busy(session.id)) "FINISHING" else "CLOSED"
+        store.save(session.copy(state = state, activity = System.currentTimeMillis()))
+        return result("state", state)
+    }
+    fun commit(session: BuildSession, actor: UUID, message: String): JsonObject {
+        require(!store.busy(session.id)) { "会话仍有施工或回溯任务" }
+        require(message.length <= 256) { "提交说明最多 256 字符" }
+        val states = linkedMapOf<String, String>()
+        tasks(session.id).forEach { task -> task.journal.forEach { states[it.block.key()] = it.after } }
+        val commit = Checkpoint(UUID.randomUUID(), session.id, history(session.id).lastOrNull()?.id, actor,
+            System.currentTimeMillis(), message, states)
+        db.put("commit", commit.id, session.id, commit)
+        touch(session.id)
+        return result("commit_id", commit.id.toString())
+    }
+    fun restore(session: BuildSession, actor: UUID, commitId: UUID): JsonObject {
+        require(!store.busy(session.id)) { "请先等待或结束当前任务" }
+        require(!store.conflicts(session.world, session.region, session.id)) { "回溯区域与其他活动会话重叠" }
+        val commit = requireNotNull(db.get("commit", commitId, Checkpoint::class.java)) { "提交不存在" }
+        require(commit.session == session.id) { "提交不属于该会话" }
+        val originals = linkedMapOf<String, String>()
+        val expected = linkedMapOf<String, String>()
+        tasks(session.id).forEach { t -> t.journal.forEach { c -> originals.putIfAbsent(c.block.key(), c.before); expected[c.block.key()] = c.after } }
+        val blocks = originals.map { (key, original) -> voxel(key, commit.states[key] ?: original) }
+        require(blocks.isNotEmpty()) { "没有可回溯的方块" }
+        return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, null, "RESTORE", blocks, expected))
+    }
+    fun rollback(session: BuildSession, actor: UUID, taskId: UUID): JsonObject {
+        require(!store.busy(session.id)) { "请先等待或结束当前任务" }
+        require(!store.conflicts(session.world, session.region, session.id)) { "回滚区域与其他活动会话重叠" }
+        val source = requireNotNull(db.get("task", taskId, BuildTask::class.java)) { "任务不存在" }
+        require(source.session == session.id) { "任务不属于该会话" }
+        val changes = source.journal.associateBy { it.block.key() }
+        require(changes.isNotEmpty()) { "任务没有可回滚记录" }
+        return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, null, "ROLLBACK",
+            changes.values.map { it.block.copy(state = it.before) }, changes.mapValues { it.value.after }))
+    }
+    fun delete(id: UUID, source: String) {
+        require(!store.busy(id)) { "会话仍有任务，请先 finish 并等待任务停止" }
+        db.deleteSession(id, source)
+    }
+    fun clean(retentionDays: Long, now: Long = System.currentTimeMillis()): List<UUID> = db.transaction {
+        if (retentionDays <= 0) return@transaction emptyList()
+        require(retentionDays <= 365000) { "保留天数过大" }
+        val expired = store.all().filter { now - it.activity > retentionDays * 86400000L && !store.busy(it.id) }
+        expired.forEach { delete(it.id, "retention") }
+        expired.map { it.id }
+    }
+    private fun enqueue(task: BuildTask): JsonObject {
+        db.put("task", task.id, task.session, task)
+        touch(task.session)
+        return result("task_id", task.id.toString())
+    }
+    private fun touch(id: UUID) { store.find(id)?.let { store.save(it.copy(activity = System.currentTimeMillis())) } }
+    private fun voxel(key: String, state: String): Voxel {
+        val p = key.split(',').map(String::toInt)
+        return Voxel(p[0], p[1], p[2], state)
+    }
+    private fun result(key: String, value: String) = JsonObject().apply { addProperty(key, value) }
+}
