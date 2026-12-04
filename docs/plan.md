@@ -92,6 +92,12 @@ MCP 在本地维护密钥及其指纹，直接向服务器提交配对码、公�
 
 ## 阶段 3 · 实时施工、提交历史与回溯
 
+**状态：开发完成，自动化和隔离 Paper 烟测通过，尚未合并。** 已实现 recipe/直接计划、
+签名提交、分批执行、进度、finish、checkpoint/history/restore/rollback、保留期与管理员确认删除。
+额外提供游戏内会话列表、名称、活跃状态、点击安全传送和 UUID/提交/任务 ID 补全。
+数据库按 McGis 的 DatabaseHelper + Exposed 模式改为 PostgreSQL，配置及 P2 导入见
+[数据库说明](database.zh-CN.md)，完整使用方法见 [P3 使用说明](construction.zh-CN.md)。
+
 ### 目标
 
 Builder 默认把建筑提交到游戏世界并原地逐批放置。用户也可主动请求导出 NBT 或 `.schem` 文件。
@@ -141,6 +147,24 @@ UUID 是会话标识。查询和施工还需要已绑定的身份及相应权限
 
 - 创建两个提交，重启后用游戏命令和 MCP 查到原 ID。恢复第一版时，能移除第二版新增的方块并保留人工修改。所有者及 bypass 账号可回溯，普通非所有者被拒绝。重复相同请求只产生一份提交或一个回溯任务。
 - 比较留空、`0` 与正整数保留期。只有正整数启用清理，未到期及仍在执行任务的会话保留。管理员确认删除和自动到期清理后，原提交 ID 均不可回溯，世界里的方块仍在。
+
+### P3 验证记录
+
+- JDK 21、专用临时 PostgreSQL 下执行 `./gradlew clean check shadowJar apiJar pairingIntegration postgresIntegration constructionIntegration` 通过。
+  普通测试共 28 项、0 失败；专用 PostgreSQL 事务任务 1 项、0 失败。
+- `npm test --prefix mcp` 通过 3 项测试组，覆盖循环/对称 recipe、NBT 往返和 Sponge v3 编码、
+  拒绝访问私有文件/签名模块/网络/子进程、NBT 方块实体及越界/超时；`npm audit --prefix mcp` 无已知漏洞。
+- 实际 MCP stdio 联调覆盖配对、use_session、plan_recipe、签名 HTTP、真实 PostgreSQL、
+  分批引擎、重复 execute/请求重试、进度、commit 和 finish；此任务的世界访问为模拟实现。
+- `mcp/test/paper-smoke.py` 在隔离临时世界及独立测试数据库运行 Paper 1.21.11 + WorldEdit 7.4.2，
+  验证插件装配、真实方块状态、checkpoint 回溯、后续新增方块撤销、保留人工修改并报告冲突、
+  现有方块实体整单零写入、finish 停止后续批次，以及 WorldEdit 实际读取导出的 `.schem`，全部通过。
+  原 `run/` 世界未参与施工测试。测试日志位于本地 `build/paper-smoke.log`。
+- 自动化还覆盖 P2 单次迁移、名称/关闭状态重启保留、权限过滤的 UUID/提交补全、
+  写前日志与未确认崩溃批次、重启不自动重跑、未确认批次先回滚后 checkpoint、
+  共享区块串行、每 tick 写入数量、清理开关/保留运行任务及关联事务删除。
+- 纯 Spigot 发行版、真人点击聊天列表/命名/传送，以及第三方审批插件的完整游戏内联动仍待人工验收；
+  不能将隔离 Paper 世界网关测试视为这几项的完成证据。
 
 ## 阶段 4 · 上下文与断线恢复
 

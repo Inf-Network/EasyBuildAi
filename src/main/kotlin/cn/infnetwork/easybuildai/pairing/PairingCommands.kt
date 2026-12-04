@@ -28,7 +28,7 @@ internal class PairingCommands(
             return
         }
         if (pairing.registered(sender.uniqueId)) {
-            MessageTone.SUCCESS.send(sender, "已配对，可以使用 EasyBuildAi Builder MCP。")
+            MessageTone.SUCCESS.send(sender, "已配对。使用 /ebai start 开工，/ebai sessions 查看会话、改名或传送。")
             return
         }
         val code = pairing.invite(sender.uniqueId)
