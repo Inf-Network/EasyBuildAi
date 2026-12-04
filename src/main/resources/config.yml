@@ -4,3 +4,12 @@ public-base-url: ''
 pairing-port: 20382
 # Generated on first enable. Keep stable and distinct across servers.
 server-id: ''
+# Inclusive cuboid limits for /ebai start.
+session:
+  max-axis: 256
+  max-volume: 1000000
+approval:
+  # Per-provider timeout, 1..60000 ms. External checks run off the main thread.
+  timeout-millis: 5000
+  # Diagnostics only: disabled / allow / deny / error / timeout.
+  test-provider: disabled

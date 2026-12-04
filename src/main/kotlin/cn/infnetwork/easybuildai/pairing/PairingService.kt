@@ -28,6 +28,12 @@ internal class PairingService(
         if (Files.exists(storage)) Files.newInputStream(storage).use { load(it) }
     }
     private val random = SecureRandom()
+    private val revisions = mutableMapOf<UUID, Long>()
+
+    @Synchronized
+    fun binding(player: UUID): Pair<String, Long>? = keys.getProperty(player.toString())?.let {
+        it to (revisions[player] ?: 0L)
+    }
 
     @Synchronized
     fun registered(player: UUID): Boolean = keys.containsKey(player.toString())
@@ -119,6 +125,7 @@ internal class PairingService(
             Files.move(tmp, storage, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             keys.clear()
             keys.putAll(updated)
+            revisions[player] = (revisions[player] ?: 0L) + 1
         } finally {
             Files.deleteIfExists(tmp)
         }

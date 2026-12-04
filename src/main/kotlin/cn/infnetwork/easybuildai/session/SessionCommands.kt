@@ -1,0 +1,136 @@
+package cn.infnetwork.easybuildai.session
+
+import cc.vastsea.zrll.commandSystem.annontation.CommandHandler
+import cn.infnetwork.easybuildai.api.BuildAuthorizationProvider
+import cn.infnetwork.easybuildai.api.BuildAuthorizationRequest
+import cn.infnetwork.easybuildai.api.BuildOperation
+import cn.infnetwork.easybuildai.api.BuildRegion
+import cn.infnetwork.easybuildai.chat.MessageAction
+import cn.infnetwork.easybuildai.chat.MessageTone
+import cn.infnetwork.easybuildai.integration.WorldEditSelections
+import cn.infnetwork.easybuildai.pairing.PairingService
+import net.md_5.bungee.api.chat.ClickEvent
+import org.bukkit.entity.Player
+import org.bukkit.plugin.java.JavaPlugin
+import java.util.UUID
+
+internal class SessionCommands(
+    private val plugin: JavaPlugin,
+    private val publicUrl: String?,
+    private val pairing: PairingService?,
+    private val store: SessionStore,
+    private val approvals: BuildApprovals,
+    private val limits: RegionLimits,
+) : AutoCloseable {
+    private val pending = mutableSetOf<UUID>()
+    @Volatile private var closed = false
+
+    @CommandHandler(path = "/easybuildai start", description = "从当前长方体选区创建施工会话",
+        permission = "easybuildai.command.start", allowConsole = false)
+    fun start(player: Player) {
+        val service = pairing
+        val binding = service?.binding(player.uniqueId)
+        if (publicUrl == null || service == null || binding == null) {
+            return error(player, "请先执行 /ebai help 完成配对；管理员需配置连接地址。")
+        }
+        if (player.uniqueId in pending) return error(player, "你的开工审批正在进行，请稍候。")
+        val region = region(player) ?: return
+        val world = player.world.uid
+        if (store.conflicts(world, region)) return error(player, "选区与本世界的活动施工会话重叠。")
+        val registrations = registrations()
+        val request = BuildAuthorizationRequest(player.uniqueId, service.serverId, world, region, BuildOperation.CREATE_SESSION)
+        pending.add(player.uniqueId)
+        MessageTone.INFO.send(player, "正在审批施工范围，请稍候。")
+        approvals.authorize(request, registrations).thenAccept { decision ->
+            if (!closed) plugin.server.scheduler.runTask(plugin, Runnable {
+                pending.remove(player.uniqueId)
+                if (closed || !player.isOnline) return@Runnable
+                if (!decision.allowed()) {
+                    error(player, decision.reason().take(256).ifBlank { "审批服务拒绝了本次开工。" })
+                    return@Runnable
+                }
+                if (!player.hasPermission("easybuildai.command.start") || service.binding(player.uniqueId) != binding) {
+                    error(player, "审批期间权限或配对发生变化，请重新开工。")
+                    return@Runnable
+                }
+                if (registrations() != registrations) {
+                    error(player, "审批服务发生变化，请重新开工。")
+                    return@Runnable
+                }
+                val current = region(player) ?: return@Runnable
+                if (player.world.uid != world || current != region) {
+                    error(player, "审批期间世界或选区发生变化，请重新开工。")
+                    return@Runnable
+                }
+                try {
+                    val session = store.create(player.uniqueId, service.serverId, world, region)
+                    if (session == null) error(player, "选区与本世界的活动施工会话重叠。")
+                    else MessageTone.SUCCESS.send(player, "施工会话已创建：${session.id}",
+                        MessageAction("复制开工提示词", "复制后在末尾填写建造需求", ClickEvent(
+                            ClickEvent.Action.COPY_TO_CLIPBOARD, session.prompt(publicUrl))))
+                } catch (exception: Exception) {
+                    plugin.logger.warning("无法保存施工会话（${exception.javaClass.simpleName}）。")
+                    error(player, "无法保存施工会话，本次未开工，请联系管理员。")
+                }
+            })
+        }
+    }
+
+    @CommandHandler(path = "/easybuildai status <uuid>", description = "按 UUID 查看自己的施工范围",
+        permission = "easybuildai.command.status", allowConsole = false)
+    fun status(player: Player, uuid: String) {
+        val id = try { UUID.fromString(uuid) } catch (_: IllegalArgumentException) {
+            return error(player, "施工会话 UUID 格式无效。")
+        }
+        if (pairing?.registered(player.uniqueId) != true) return error(player, "请先完成配对。")
+        val session = store.find(id)
+        if (session == null || session.player != player.uniqueId || session.server != pairing.serverId) {
+            return error(player, "找不到可访问的施工会话。")
+        }
+        val r = session.region
+        MessageTone.INFO.send(player, "施工会话：${session.id} · 活动中")
+        MessageTone.INFO.send(player, "世界：${session.world} · 原始范围：" +
+            "(${r.minX()}, ${r.minY()}, ${r.minZ()}) → (${r.maxX()}, ${r.maxY()}, ${r.maxZ()})")
+        MessageTone.INFO.send(player, "相对范围：(0, 0, 0) → (${r.width() - 1}, ${r.height() - 1}, ${r.length() - 1})，包含两端。")
+    }
+
+    private fun registrations(): List<ApprovalService> = plugin.server.servicesManager
+        .getRegistrations(BuildAuthorizationProvider::class.java)
+        .map { ApprovalService(it.plugin.name, it.priority.ordinal, it.provider) }
+
+    private fun region(player: Player): BuildRegion? {
+        if (!plugin.server.pluginManager.isPluginEnabled("WorldEdit")) {
+            error(player, "WorldEdit 未安装或未启用，无法读取选区。")
+            return null
+        }
+        val selection = try {
+            WorldEditSelections.current(player)
+        } catch (_: LinkageError) {
+            error(player, "WorldEdit 版本不兼容，无法读取选区。")
+            return null
+        } catch (_: RuntimeException) {
+            error(player, "无法读取 WorldEdit 选区，请重新圈选。")
+            return null
+        }
+        if (selection == null || !selection.cuboid || selection.worldName != player.world.name) {
+            error(player, "请在当前世界建立完整的 WorldEdit 长方体选区。")
+            return null
+        }
+        val min = selection.minimum
+        val max = selection.maximum
+        val region = BuildRegion(min.x, min.y, min.z, max.x, max.y, max.z)
+        val world = player.world
+        val border = world.worldBorder
+        val reason = limits.validate(region, world.minHeight, world.maxHeight,
+            border.center.x, border.center.z, border.size)
+        if (reason != null) {
+            error(player, reason)
+            return null
+        }
+        return region
+    }
+
+    private fun error(player: Player, reason: String) = MessageTone.ERROR.send(player, reason)
+
+    override fun close() { closed = true }
+}

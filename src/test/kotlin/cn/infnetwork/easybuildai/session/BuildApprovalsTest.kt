@@ -70,6 +70,18 @@ class BuildApprovalsTest {
         }
     }
 
+    @Test fun `null result from Java provider denies and stops later services`() {
+        BuildApprovals(1000).use { approvals ->
+            var laterCalled = false
+            val services = listOf(
+                ApprovalService("invalid", 2) { null },
+                ApprovalService("later", 1) { laterCalled = true; BuildAuthorizationDecision.allow() },
+            )
+            assertFalse(approvals.authorize(request, services).get(2, TimeUnit.SECONDS).allowed())
+            assertFalse(laterCalled)
+        }
+    }
+
     @Test fun `closed approval engine rejects new requests`() {
         val approvals = BuildApprovals(100)
         approvals.close()
