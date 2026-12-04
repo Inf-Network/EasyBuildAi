@@ -127,6 +127,7 @@ internal class BuildRuntime(
         val input = BuildDatabase.json.fromJson(raw, JsonObject::class.java)
         val action = input.get("action")?.asString ?: error("缺少 action")
         require(action in setOf("session", "status", "plan", "execute", "finish", "commit", "history", "restore", "rollback")) { "未知操作" }
+        require(action != "finish" || expectedBinding == null) { "请在游戏内使用 /ebai finish 结束会话" }
         val fields = when (action) {
             "plan" -> setOf("action", "plan")
             "execute" -> setOf("action", "plan_id")

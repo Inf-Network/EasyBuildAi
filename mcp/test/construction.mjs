@@ -134,16 +134,13 @@ try {
         message: "first checkpoint",
     });
     assert.match(commit.commit_id, /^[a-f0-9-]{36}$/);
-    const finished = await tool("finish", { work_ref });
-    assert.equal(finished.state, "CLOSED");
-    assert.equal((await tool("finish", { work_ref })).state, "CLOSED");
     const denied = await call("tools/call", {
-        name: "execute",
-        arguments: { work_ref, plan_id: plan.plan_id },
+        name: "finish",
+        arguments: { work_ref },
     });
     assert(denied.isError);
     console.log(
-        "P3 integration: actual MCP stdio + signed HTTP + PostgreSQL + recipe + batched engine + dedup + checkpoint + finish passed (world access simulated).",
+        "P3 integration: actual MCP stdio + signed HTTP + PostgreSQL + recipe + batched engine + dedup + checkpoint + unavailable MCP finish passed (world access simulated).",
     );
 } finally {
     for (const child of children.reverse()) {

@@ -67,7 +67,6 @@ export function registerConstruction(mcp: McpServer) {
     for (const action of [
         "status",
         "session",
-        "finish",
         "history",
         "commit",
     ] as const) {
@@ -75,11 +74,9 @@ export function registerConstruction(mcp: McpServer) {
             action,
             {
                 description:
-                    action === "finish"
-                        ? "Finish session, stop at batch boundary, retain placed blocks, release region. Idempotent."
-                        : action === "commit"
-                          ? "Save checkpoint when no construction or restoration tasks are pending; returns commit_id."
-                          : `Read ${action} for explicit work_ref. status reports durable progress and conflicts.`,
+                    action === "commit"
+                        ? "Save checkpoint when no construction or restoration tasks are pending; returns commit_id."
+                        : `Read ${action} for explicit work_ref. status reports durable progress and conflicts.`,
                 inputSchema: z.object({
                     work_ref: z.uuid(),
                     message: z.string().max(256).optional(),

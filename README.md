@@ -132,12 +132,12 @@ ServicesManager 注册，不应在正式服启用。多服务顺序和拒绝后�
 
 ## P3：实时施工、回溯与会话管理
 
-已提供 `use_session`、`plan_recipe`、`plan`、`execute`、`status`、`finish`、`commit`、`history`、
+已提供 `use_session`、`plan_recipe`、`plan`、`execute`、`status`、`commit`、`history`、
 `restore`、`rollback`、`retry_request` 和独立 `export` 工具。本地执行
 `npm ci --prefix mcp && npm run build --prefix mcp` 后重启 MCP 进程加载新增工具。
 
 默认通过 recipe 生成相对坐标计划并在游戏内分批施工，不生成 NBT；只有明确要求文件时才导出。
-施工前重新审批并预检整单，写入前持久记录原状态和拟写入状态。`finish` 在批次边界停止；
+施工前重新审批并预检整单，写入前持久记录原状态和拟写入状态。游戏内 `/ebai finish` 在批次边界停止；
 中断任务可查询和回滚，提交历史支持 checkpoint 回溯，保留后续人工修改并报告冲突。
 存在未确认的崩溃批次时，先回滚对应任务再保存 checkpoint，避免把未确认的方块记作完成。
 历史默认无限期保留，只有管理员明确配置正整数天数才自动清理。

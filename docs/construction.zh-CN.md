@@ -39,7 +39,7 @@ UUID 参数支持 CommandSystem 的 Tab 补全；会话补全按可访问性过�
 3. 默认调用 `plan_recipe({work_ref, recipe})`，也可调用 `plan({work_ref, plan})` 直接提交方块数据。
 4. 调用 `execute({work_ref, plan_id})` 入队，然后轮询 `status({work_ref})`。
 5. 可用 `commit({work_ref, message})` 保存建筑提交，或用 `history` / `restore({work_ref, commit_id})` 回溯。
-6. 建造完成后调用 `finish({work_ref})`。回滚单次任务用 `rollback({work_ref, task_id})`。
+6. 建造完成后由玩家在游戏内运行 `/ebai finish [uuid]`；MCP 不提供结束会话工具。回滚单次任务用 `rollback({work_ref, task_id})`。
 
 直接计划格式：
 
@@ -105,7 +105,7 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 须先回滚对应任务，再保存 checkpoint 或回溯到其他提交。回溯旧提交也能撤销后续新增的位置。
 已结束会话仍可按权限回溯，任务期间临时占区，普通施工不会重新开放。
 
-`finish` 对施工和回溯任务均有效：拒绝新计划和普通执行，取消排队任务，当前批次结束后停止。
+游戏内 `/ebai finish` 对施工和回溯任务均有效：拒绝新计划和普通执行，取消排队任务，当前批次结束后停止。
 重复调用返回同一会话的收尾状态。
 
 历史默认无限期保留。`retention-days` 缺省、留空或 0 均关闭自动清理；正整数才启用，
