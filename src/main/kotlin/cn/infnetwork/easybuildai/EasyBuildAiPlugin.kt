@@ -17,6 +17,7 @@ import cn.infnetwork.easybuildai.command.EasyBuildAiCommand
 import cn.infnetwork.easybuildai.pairing.PairingCommands
 import cn.infnetwork.easybuildai.pairing.PairingHttp
 import cn.infnetwork.easybuildai.pairing.PairingService
+import cn.infnetwork.easybuildai.pairing.PairingKeyStore
 import cn.infnetwork.easybuildai.api.BuildAuthorizationProvider
 import cn.infnetwork.easybuildai.session.BuildApprovals
 import cn.infnetwork.easybuildai.session.RegionLimits
@@ -37,14 +38,19 @@ class EasyBuildAiPlugin : JavaPlugin() {
     private var approvals: BuildApprovals? = null
     private var sessionCommands: SessionCommands? = null
     private var buildRuntime: BuildRuntime? = null
+    private var sessionStore: SessionStore? = null
 
     override fun onEnable() {
         saveDefaultConfig()
         val serverId = initializeServerId()
+        DatabaseHelper.initialize(config, dataFolder)
+        val store = SessionStore(dataFolder.toPath().resolve("sessions.properties"), BuildDatabase(DatabaseHelper.database))
+        sessionStore = store
+        val keys = PairingKeyStore(store.db, dataFolder.toPath().resolve("player-keys.properties"))
         val publicUrl = pairingUrl()
         val pairing = publicUrl?.let {
             try {
-                enablePairing(it, UUID.fromString(serverId))
+                enablePairing(it, UUID.fromString(serverId), keys)
             } catch (exception: IOException) {
                 logger.warning("无法启动 EasyBuildAi 配对接口，请检查 pairing-port 和插件数据目录（${exception.javaClass.simpleName}）。")
                 null
@@ -56,7 +62,9 @@ class EasyBuildAiPlugin : JavaPlugin() {
         val runner = CommandRunnerSystem()
         val commands = CommandSystem()
         commands.register(EasyBuildAiCommand(description.version))
-        commands.register(PairingCommands(publicUrl, pairing))
+        commands.register(PairingCommands(publicUrl, pairing,
+            { action -> requireNotNull(buildRuntime).onIo(action) },
+            { action -> requireNotNull(buildRuntime).onMain(action) }))
         val timeout = config.getLong("approval.timeout-millis", 5000)
         val approvalService = BuildApprovals(timeout).also { approvals = it }
         val testMode = config.getString("approval.test-provider", "disabled")!!
@@ -66,8 +74,6 @@ class EasyBuildAiPlugin : JavaPlugin() {
             server.servicesManager.register(BuildAuthorizationProvider::class.java,
                 TestApprovalProvider(testMode, timeout + 1000), this, ServicePriority.Normal)
         }
-        DatabaseHelper.initialize(config, dataFolder)
-        val store = SessionStore(dataFolder.toPath().resolve("sessions.properties"), BuildDatabase(DatabaseHelper.database))
         val limits = RegionLimits(config.getLong("session.max-axis", 256), config.getLong("session.max-volume", 1000000))
         val runtime = BuildRuntime(this, store, pairing, approvalService, limits)
         buildRuntime = runtime
@@ -91,7 +97,7 @@ class EasyBuildAiPlugin : JavaPlugin() {
     override fun onDisable() {
         sessionCommands?.close()
         pairingHttp?.close()
-        buildRuntime?.close()
+        buildRuntime?.close() ?: sessionStore?.close()
         approvals?.close()
         server.servicesManager.unregisterAll(this)
         pairingHttp = null
@@ -129,8 +135,8 @@ class EasyBuildAiPlugin : JavaPlugin() {
             }
         }
 
-    private fun enablePairing(publicUrl: String, serverId: UUID): PairingService {
-        val service = PairingService(serverId, publicUrl, dataFolder.toPath().resolve("player-keys.properties"))
+    private fun enablePairing(publicUrl: String, serverId: UUID, keys: PairingKeyStore): PairingService {
+        val service = PairingService(serverId, publicUrl, keys)
         val notified = mutableSetOf<UUID>()
         pairingHttp = PairingHttp(config.getInt("pairing-port"), service, { confirmation ->
             server.scheduler.runTask(this, Runnable {

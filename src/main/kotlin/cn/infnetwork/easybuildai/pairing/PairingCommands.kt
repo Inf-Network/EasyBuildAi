@@ -6,12 +6,15 @@ import cn.infnetwork.easybuildai.chat.MessageTone
 import net.md_5.bungee.api.chat.ClickEvent
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
+import java.util.concurrent.CompletableFuture
 
 private const val PAIR_PERMISSION = "easybuildai.command.pair"
 
 internal class PairingCommands(
     private val publicUrl: String?,
     private val service: PairingService?,
+    private val onIo: (() -> Boolean) -> CompletableFuture<Boolean>,
+    private val onMain: (() -> Unit) -> Unit,
 ) {
     @CommandHandler(
         path = "/easybuildai help",
@@ -53,11 +56,9 @@ internal class PairingCommands(
         allowConsole = false,
     )
     fun confirm(sender: Player, request: String) {
-        if (service?.confirm(sender.uniqueId, request) == true) {
-            MessageTone.SUCCESS.send(sender, "EasyBuildAi 配对成功。")
-        } else {
-            MessageTone.ERROR.send(sender, "配对请求无效或已过期，请重新执行 /ebai help。")
-        }
+        val pairing = service ?: return MessageTone.ERROR.send(sender, "当前无法连接 EasyBuildAi。")
+        val player = sender.uniqueId
+        update(sender, "EasyBuildAi 配对成功。") { pairing.confirm(player, request) }
     }
 
     @CommandHandler(
@@ -68,7 +69,19 @@ internal class PairingCommands(
     )
     fun revoke(sender: Player) {
         val pairing = service ?: return MessageTone.ERROR.send(sender, "当前无法连接 EasyBuildAi。")
-        pairing.revoke(sender.uniqueId)
-        MessageTone.SUCCESS.send(sender, "已撤销 EasyBuildAi 配对。")
+        val player = sender.uniqueId
+        update(sender, "已撤销 EasyBuildAi 配对。") { pairing.revoke(player); true }
+    }
+
+    private fun update(sender: Player, success: String, action: () -> Boolean) {
+        onIo(action).whenComplete { accepted, failure ->
+            onMain {
+                when {
+                    failure != null -> MessageTone.ERROR.send(sender, "无法保存 EasyBuildAi 配对变更，请稍后重试。")
+                    accepted -> MessageTone.SUCCESS.send(sender, success)
+                    else -> MessageTone.ERROR.send(sender, "配对请求无效或已过期，请重新执行 /ebai help。")
+                }
+            }
+        }
     }
 }

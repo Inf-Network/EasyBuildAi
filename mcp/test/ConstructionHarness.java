@@ -17,10 +17,10 @@ class ConstructionHarness {
         var serverId = UUID.randomUUID();
         var actor = UUID.randomUUID();
         String address = args[1];
-        var pairing = new PairingService(serverId, address, root.resolve("keys.properties"), Clock.systemUTC());
         var database = new BuildDatabase(Database.Companion.connect("jdbc:postgresql://" + args[2], "org.postgresql.Driver", "ebai_test", "", connection -> kotlin.Unit.INSTANCE,
             null, new org.jetbrains.exposed.jdbc.ExposedConnectionImpl(), db -> new ThreadLocalTransactionManager(db, null)));
         try (var store = new SessionStore(root.resolve("sessions.properties"), database)) {
+            var pairing = new PairingService(serverId, address, new PairingKeyStore(database, root.resolve("keys.properties")), Clock.systemUTC());
             var session = store.create(actor, serverId, UUID.randomUUID(), new BuildRegion(0, 0, 0, 31, 15, 23));
             var operations = new BuildOperations(store);
             var compiler = new PlanCompiler(32768, 64);

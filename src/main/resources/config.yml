@@ -4,10 +4,10 @@ public-base-url: ''
 pairing-port: 20382
 # Generated on first enable. Keep stable and distinct across servers.
 server-id: ''
-# Inclusive cuboid limits for /ebai start.
+# 施工选区上限，包含两端坐标。
 session:
-  max-axis: 256
-  max-volume: 1000000
+  max-axis: 256 # X、Y、Z 任意单边的最大方块数
+  max-volume: 1000000 # 整个选区的最大体积（含空气）
 approval:
   # Per-provider timeout, 1..60000 ms. External checks run off the main thread.
   timeout-millis: 5000

@@ -21,3 +21,10 @@ internal object BuildAudit : LongIdTable("ebai_audit") {
     val session = uuid("session_id")
     val origin = varchar("source", 128)
 }
+
+internal object PairingKeys : Table("ebai_pairing_keys") {
+    val player = uuid("player_id")
+    val publicKey = text("public_key").nullable()
+    val revision = long("revision")
+    override val primaryKey = PrimaryKey(player)
+}

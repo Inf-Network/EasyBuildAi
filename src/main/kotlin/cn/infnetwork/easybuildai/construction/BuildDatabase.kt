@@ -3,6 +3,7 @@ package cn.infnetwork.easybuildai.construction
 import cn.infnetwork.easybuildai.storage.BuildAudit
 import cn.infnetwork.easybuildai.storage.BuildMetadata
 import cn.infnetwork.easybuildai.storage.BuildObjects
+import cn.infnetwork.easybuildai.storage.PairingKeys
 import com.google.gson.Gson
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
@@ -26,7 +27,7 @@ internal class BuildDatabase(private val database: Database) : AutoCloseable {
     constructor(path: Path) : this(sqliteHelper(path))
     init {
         transaction(database) {
-            SchemaUtils.create(BuildObjects, BuildMetadata, BuildAudit)
+            SchemaUtils.create(BuildObjects, BuildMetadata, BuildAudit, PairingKeys)
             val version = BuildMetadata.selectAll().where { BuildMetadata.key eq "schema" }.singleOrNull()?.get(BuildMetadata.value)
             require(version == null || version == "1") { "Unsupported construction schema" }
             if (version == null) BuildMetadata.insert { it[key] = "schema"; it[value] = "1" }

@@ -92,7 +92,7 @@ npm run build --prefix mcp
 撤销本服绑定。撤销之后，原公钥的未使用挑战也不能继续认证。
 
 客户端密钥保存于用户目录的 `~/.easybuildai/`，同一客户端可在多台服分别注册。
-服务器只保存公钥。工具只返回配对或连接状态。
+服务器将已确认的公钥保存在数据库。升级时会导入旧的 `player-keys.properties`，已有客户端可以继续使用原配对。工具只返回配对或连接状态。
 
 P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP、Node.js、OpenSSL
 及 JDK 21。该检查在两个临时 HTTPS 后端上启动实际 MCP stdio 进程，覆盖配对、确认、
