@@ -13,3 +13,16 @@ approval:
   timeout-millis: 5000
   # Diagnostics only: disabled / allow / deny / error / timeout.
   test-provider: disabled
+# 与 McGis 一致：填写 host:port/database，不含 jdbc:postgresql:// 前缀。
+database:
+  url: localhost:5432/easybuildai
+  username: easybuildai
+  password: ''
+build:
+  max-plan-blocks: 32768
+  max-plan-chunks: 64
+  blocks-per-tick: 128
+  tick-budget-millis: 3
+session-history:
+  # 0 或留空关闭自动清理；正整数才启用。
+  retention-days: 0

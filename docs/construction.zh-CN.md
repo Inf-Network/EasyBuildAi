@@ -1,0 +1,115 @@
+# P3：施工、提交历史与会话管理
+
+先按 [数据库说明](database.zh-CN.md) 配置 PostgreSQL，然后重启服务端。
+插件仍以 Spigot 1.21.11 / JDK 21 为目标。WorldEdit 7.4.2 用于圈选；本地 MCP 需要 Node.js 24+。
+
+## 游戏内操作
+
+| 命令 | 行为 | 权限（默认） |
+| --- | --- | --- |
+| `/ebai sessions [页码]` | 每页 8 条，查看自己全部会话、名称和活跃状态；点击查看、传送或输入名称 | `easybuildai.command.sessions`（所有人） |
+| `/ebai status` | 打开自己的会话列表 | `easybuildai.command.sessions`（所有人） |
+| `/ebai status <uuid>` | 查看范围、最近 5 个任务的状态、已处理/总数、冲突和失败原因 | `easybuildai.command.status`（所有人） |
+| `/ebai name <uuid> <名称>` | 起名或改名，可包含空格，1–48 字符；名称随会话持久化 | `easybuildai.command.name`（所有人） |
+| `/ebai tp <uuid>` | 传送到自己的建筑附近；无安全落点或世界未加载时拒绝，不修改世界 | `easybuildai.command.teleport`（所有人） |
+| `/ebai finish [uuid]` | 收尾，当前批次后停止，保留已放置方块并释放区域；省略 UUID 仅用于本人唯一未结束会话 | `easybuildai.command.finish`（所有人） |
+| `/ebai commit <uuid> [说明]` | 无运行或排队任务时保存 checkpoint，返回提交 ID | `easybuildai.command.commit`（所有人） |
+| `/ebai history <uuid>` | 查看最近 20 个提交和回溯按钮；MCP history 可读全部提交 | `easybuildai.command.status`（所有人） |
+| `/ebai restore <uuid> <提交ID>` | 回溯到指定提交，以新任务逐批执行 | `easybuildai.command.restore`（所有人） |
+| `/ebai rollback <uuid> <任务ID>` | 按单次任务日志回滚，包括中断任务 | `easybuildai.command.restore`（所有人） |
+| `/ebai admin session delete <uuid>` | 显示名称、UUID、提交数，30 秒内点击确认删除；保留世界方块 | `easybuildai.admin.session.delete`（OP） |
+
+UUID 参数支持 CommandSystem 的 Tab 补全；会话补全按可访问性过滤，提交和任务 ID 按前面的会话过滤。
+拥有 `easybuildai.history.bypass`（默认 OP）的账号可回溯/回滚他人会话；该权限只放行所有权检查，
+仍需 `easybuildai.command.restore`、配对、在线身份、区域审批及边界检查。
+管理员删除命令可以补全全部会话。列表、命名和传送始终面向本人会话。
+
+列表的状态包括活跃、收尾中、已结束及任务进行中。任务状态为排队、校验、施工、完成、停止、失败或中断。
+进度是已处理的位置数，回溯/回滚的冲突位置也计入已处理，冲突数单独显示。
+安全传送寻找选区中部附近的实心落脚面及两格通行空间，避开液体、火、岩浆、仙人掌等危险方块；
+若现有建筑没有符合条件的落点，命令会保持玩家位置。
+
+## MCP 施工流程
+
+在仓库执行 `npm ci --prefix mcp && npm run build --prefix mcp`，重启本地 MCP 进程加载新增工具。
+已注册的入口仍是 `mcp/dist/index.js`。P1 的 pair / pair_status / connect 保持兼容。
+
+1. 游戏中 `/ebai start` 审批并创建会话，复制提示词。
+2. AI 调用 `use_session({server, uuid})`，获得明确且持久化的 `work_ref`。没有默认或最近会话回退。
+3. 默认调用 `plan_recipe({work_ref, recipe})`，也可调用 `plan({work_ref, plan})` 直接提交方块数据。
+4. 调用 `execute({work_ref, plan_id})` 入队，然后轮询 `status({work_ref})`。
+5. 可用 `commit({work_ref, message})` 保存建筑提交，或用 `history` / `restore({work_ref, commit_id})` 回溯。
+6. 建造完成后调用 `finish({work_ref})`。回滚单次任务用 `rollback({work_ref, task_id})`。
+
+直接计划格式：
+
+```json
+{"version":1,"blocks":[{"x":0,"y":0,"z":0,"state":"minecraft:stone"}]}
+```
+
+坐标为以原始选区最小角为原点的非负整数，最大角也包含在范围内。重复坐标、未知字段、越界、
+无效状态、方块实体、实体和自定义方块均拒绝。空气清除须显式使用 `minecraft:air`；省略的位置不修改。
+计划 JSON 的传输负载上限为 3 MB，过大时拆分为多个计划。
+计划提交返回计划 ID、受影响方块数和区块数，不写世界。MCP 提交/执行需 `easybuildai.command.build`（默认所有人）。
+玩家在提交与实际执行期间需要在线并保持配对和权限。
+
+recipe 沿用本地 Minecraft Builder skill 的 Lodestone 接口：
+
+```js
+export default function build(api) {
+  const structure = api.createStructure([5, 3, 5]);
+  api.fill(structure, [0, 0, 0], [4, 0, 4], 'minecraft:stone_bricks');
+  for (let x = 0; x < 5; x++) {
+    api.setBlock(structure, [x, 1, 0], 'minecraft:oak_planks');
+    api.setBlock(structure, [x, 1, 4], 'minecraft:oak_planks');
+  }
+  return { structure, metadata: { name: 'example' } };
+}
+```
+
+提供 createStructure、setBlock、fill、hollowBox、line、sphere、cylinder 等 helper，默认计算连接状态。
+runner 使用隔离子进程、Node 权限限制及 OS 沙箱，私钥、配对文件、签名模块、网络及子进程不提供给 recipe。
+超时 10 秒，内存限制 128MB；结构单边不超过 256、包围盒体积不超过 1,000,000，最多 32,768 个显式方块。
+macOS 使用 sandbox-exec，Linux 需安装 `/usr/bin/bwrap`；缺少 OS 沙箱或在不支持的平台上会拒绝执行，不降级为无隔离执行。
+
+默认实时流程不生成 NBT。仅在用户明确要求文件时调用 `export({recipe, format, name})`，format 为 nbt 或 schem。
+文件保存于 `~/.easybuildai/exports/`，不需要会话，也不访问服务器。NBT 保留稀疏结构；Sponge v3 `.schem`
+需要完整体积，未显式定义的位置导出为空气。导出的 DataVersion 为 Minecraft 1.21.11 的 4671。
+`.schem` 结构遵循 [Sponge v3 规范](https://github.com/SpongePowered/Schematic-Specification/blob/master/versions/schematic-3.md)。
+
+写入请求在发送前保存请求 ID 和原始负载。断线后自动用新挑战重试，保持同一 ID 和负载；仍失败时，
+错误信息包含请求 ID，可用 `retry_request({work_ref, request_id})` 恢复。服务端将受理和去重回执放在同一事务；
+同一请求改变负载会拒绝，同一计划仅能成功入队一次。
+
+## 分批执行、恢复与清理
+
+```yaml
+build:
+  max-plan-blocks: 32768
+  max-plan-chunks: 64
+  blocks-per-tick: 128
+  tick-budget-millis: 3
+session-history:
+  retention-days: 0
+```
+
+队列全局串行，因而共享区块的任务也严格串行。每批至多访问一个受影响区块，只保留一个插件区块票据，
+使用 Spigot 同步区块 API；单次区块加载本身可能超过 tick 预算。每 tick 按方块数量和时间双预算推进。
+首次写入前分批预检整单，包括方块状态与现有方块实体；此时失败整单零写入。正式写入前重新调用全部区域审批服务，
+并检查配对、权限、边界及区域冲突。运行中继续检查授权和范围。按指定方块状态关闭物理更新后放置，
+recipe 会计算常见连接状态；直接计划应显式提供所需状态。
+
+每批原状态和拟写入状态先通过后台事务落库，再在主线程写入。服务器重启或关闭时未完成任务标记中断，
+不会自动重跑，可查询和回滚。回滚及回溯只恢复仍符合任务记录结果的位置，保留人工修改并报告冲突。
+保存 checkpoint 不读取世界、不写方块，记录插件已确认完成的变更；存在崩溃前未确认的批次时，
+须先回滚对应任务，再保存 checkpoint 或回溯到其他提交。回溯旧提交也能撤销后续新增的位置。
+已结束会话仍可按权限回溯，任务期间临时占区，普通施工不会重新开放。
+
+`finish` 对施工和回溯任务均有效：拒绝新计划和普通执行，取消排队任务，当前批次结束后停止。
+重复调用返回同一会话的收尾状态。
+
+历史默认无限期保留。`retention-days` 缺省、留空或 0 均关闭自动清理；正整数才启用，
+清理超过对应天数无写入活动且没有任务的会话。开工、实际施工、提交、回溯和收尾更新活动时间，
+轮询、查询和改名不续期。启用清理后首次检查约 1 分钟，随后约每小时检查。
+手动删除或自动清理时，会话、计划、任务、提交及去重记录同事务删除，记录 UUID、来源和时间供审计；
+原提交不能再回溯，世界方块保持现状。

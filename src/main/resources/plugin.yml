@@ -25,3 +25,30 @@ permissions:
   easybuildai.command.status:
     description: 按 UUID 查看自己的施工会话范围
     default: true
+  easybuildai.command.sessions:
+    description: 查看自己的建筑会话列表
+    default: true
+  easybuildai.command.name:
+    description: 设置自己的建筑会话名称
+    default: true
+  easybuildai.command.teleport:
+    description: 传送到自己的建筑会话
+    default: true
+  easybuildai.command.build:
+    description: 通过 MCP 提交和执行施工计划
+    default: true
+  easybuildai.command.finish:
+    description: 结束自己的施工会话
+    default: true
+  easybuildai.command.commit:
+    description: 保存建筑提交
+    default: true
+  easybuildai.command.restore:
+    description: 回溯或回滚建筑任务
+    default: true
+  easybuildai.history.bypass:
+    description: 放行回溯和回滚的会话所有权检查，仍需操作权限和区域审批
+    default: op
+  easybuildai.admin.session.delete:
+    description: 确认后删除会话及关联历史，不修改世界
+    default: op
