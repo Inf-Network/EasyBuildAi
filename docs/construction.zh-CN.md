@@ -10,6 +10,7 @@
 | `/ebai sessions [页码]` | 每页 8 条，查看自己全部会话、名称和活跃状态；点击查看、传送或输入名称 | `easybuildai.command.sessions`（所有人） |
 | `/ebai status` | 打开自己的会话列表 | `easybuildai.command.sessions`（所有人） |
 | `/ebai status <uuid>` | 查看范围、最近 5 个任务的状态、已处理/总数、冲突和失败原因 | `easybuildai.command.status`（所有人） |
+| `/ebai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name`（所有人） |
 | `/ebai name <uuid> <名称>` | 起名或改名，可包含空格，1–48 字符；名称随会话持久化 | `easybuildai.command.name`（所有人） |
 | `/ebai tp <uuid>` | 传送到自己的建筑附近；无安全落点或世界未加载时拒绝，不修改世界 | `easybuildai.command.teleport`（所有人） |
 | `/ebai finish [uuid]` | 收尾，当前批次后停止，保留已放置方块并释放区域；省略 UUID 仅用于本人唯一未结束会话 | `easybuildai.command.finish`（所有人） |

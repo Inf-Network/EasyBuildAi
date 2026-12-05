@@ -36,6 +36,7 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | `/easybuildai start` | 审批当前长方体选区并创建施工会话 | `easybuildai.command.start` | 所有人 |
 | `/easybuildai status <uuid>` | 查看自己的施工范围和任务进度 | `easybuildai.command.status` | 所有人 |
 | `/easybuildai sessions [页码]` | 查看全部本人会话、状态及点击操作 | `easybuildai.command.sessions` | 所有人 |
+| `/easybuildai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai name <uuid> <名称>` | 设置或修改名称，支持空格 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai tp <uuid>` | 安全传送到自己的建筑 | `easybuildai.command.teleport` | 所有人 |
 | `/easybuildai finish [uuid]` | 收尾并释放区域 | `easybuildai.command.finish` | 所有人 |

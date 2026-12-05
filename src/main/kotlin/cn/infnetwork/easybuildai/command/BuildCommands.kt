@@ -12,7 +12,7 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import java.util.UUID
 
-internal class BuildCommands(private val plugin: JavaPlugin, private val store: SessionStore, private val runtime: BuildRuntime) {
+internal class BuildCommands(private val plugin: JavaPlugin, private val store: SessionStore, private val runtime: BuildRuntime, private val nameAnvil: NameAnvil) {
     private val confirmations = mutableMapOf<UUID, Pair<UUID, Long>>()
     @CommandHandler(path = "/easybuildai sessions", description = "查看自己创建的所有建筑会话", permission = "easybuildai.command.sessions", allowConsole = false)
     fun sessions(player: Player) = sessionsPage(player, 1)
@@ -32,22 +32,33 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
             tone.send(player, state + if (store.busy(session.id)) " · 任务进行中" else "",
                 action("查看", "/ebai status ${session.id}"),
                 action("传送", "/ebai tp ${session.id}"),
-                MessageAction("命名", "输入名称后执行", ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/ebai name ${session.id} ")))
+                action("命名", "/ebai name ${session.id}"))
         }
         if (page < pages) MessageTone.INFO.send(player, "还有更多会话", action("下一页", "/ebai sessions ${page + 1}"))
     }
     @CommandHandler(path = "/easybuildai status", description = "列出自己的建筑会话", permission = "easybuildai.command.sessions", allowConsole = false)
     fun statusList(player: Player) = sessions(player)
-    @CommandHandler(path = "/easybuildai name <uuid> <name>", description = "设置或修改自己的建筑名称", permission = "easybuildai.command.name", allowConsole = false)
-    fun name(player: Player, uuid: SessionRef, name: FreeText) {
+    @CommandHandler(path = "/easybuildai name <uuid>", description = "打开建筑命名铁砧", permission = "easybuildai.command.name", allowConsole = false)
+    fun nameAnvil(player: Player, uuid: SessionRef) {
         val session = store.find(uuid.id)
         if (session == null || session.player != player.uniqueId) return MessageTone.ERROR.send(player, "找不到自己的建筑会话。")
-        val value = name.value.trim()
-        if (value.length !in 1..48 || value.any { it.isISOControl() || it == '§' }) return MessageTone.ERROR.send(player, "名称为 1–48 字符，不能包含控制字符或颜色代码。")
+        nameAnvil.open(player, session.name) { saveName(player, uuid, it) }
+    }
+
+    @CommandHandler(path = "/easybuildai name <uuid> <name>", description = "设置或修改自己的建筑名称", permission = "easybuildai.command.name", allowConsole = false)
+    fun name(player: Player, uuid: SessionRef, name: FreeText) = saveName(player, uuid, name.value)
+
+    private fun saveName(player: Player, uuid: SessionRef, text: String) {
+        if (!player.hasPermission("easybuildai.command.name")) return MessageTone.ERROR.send(player, "没有命名权限。")
+        val session = store.find(uuid.id)
+        if (session == null || session.player != player.uniqueId) return MessageTone.ERROR.send(player, "找不到自己的建筑会话。")
+        val value = validatedBuildName(text)
+            ?: return MessageTone.ERROR.send(player, "名称为 1–48 字符，不能包含控制字符或颜色代码。")
         runtime.onIo {
             try {
                 store.db.transaction {
                     val current = requireNotNull(store.find(uuid.id)) { "会话已删除" }
+                    require(current.player == player.uniqueId)
                     store.save(current.copy(name = value))
                 }
                 runtime.onMain { MessageTone.SUCCESS.send(player, "建筑已命名为：$value") }
