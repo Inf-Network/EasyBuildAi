@@ -1,7 +1,7 @@
 # 施工审批 API
 
-使用 JDK 21，编译时依赖 `build/libs/EasyBuildAi-0.1.0-SNAPSHOT-api.jar`（`./gradlew apiJar`）。
-Gradle 示例：`compileOnly(files("libs/EasyBuildAi-0.1.0-SNAPSHOT-api.jar"))`。
+使用 JDK 21，编译时依赖 `build/libs/EasyBuildAi-1.0.0-api.jar`（`./gradlew apiJar`）。
+Gradle 示例：`compileOnly(files("libs/EasyBuildAi-1.0.0-api.jar"))`。
 API JAR 只包含 `cn.infnetwork.easybuildai.api` 下的 Java 类型，不需要 Kotlin 运行库。
 不要把这些类打包进第三方插件；运行时使用 EasyBuildAi 提供的同一份类。
 第三方 `plugin.yml` 声明 `depend: [EasyBuildAi]`，在启用时注册，在停用时注销。

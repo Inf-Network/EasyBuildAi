@@ -8,7 +8,7 @@
 ./gradlew clean check shadowJar
 ```
 
-Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-0.1.0-SNAPSHOT.jar`
+Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-1.0.0.jar`
 放入服务端 `plugins/` 后重启服务器。`-plain.jar` 不包含运行依赖，不能用于安装。`-api.jar` 仅供第三方插件编译依赖，也不用于安装。
 
 ## 本地开发服
@@ -78,16 +78,16 @@ Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 插�
 端口需与 `pairing-port` 一致。远程连接仍须使用 HTTPS。
 EasyBuildAi 首次启用时自动生成并保存自己的 `server-id`，即使没有配置配对地址。复制配置到另一台服时将这个值留空，让新服重新生成。
 
-在运行 AI 客户端的电脑上安装 Node.js 24 或更高版本，并在仓库根目录执行：
+在运行 AI 客户端的电脑上安装 Node.js 24 或更高版本。在客户端添加 stdio MCP 服务器，命令为 `npx`，参数如下：
 
-```sh
-npm ci --prefix mcp
-npm run build --prefix mcp
+```json
+["--yes", "@infnetwork/easybuildai-mcp@1.0.0"]
 ```
 
-向 AI 客户端添加本地 stdio MCP 服务器，命令为 `node`，参数为
-`<EasyBuildAi 的绝对路径>/mcp/dist/index.js`。然后在游戏中执行 `/ebai help`，
-把复制的指引交给 AI，在游戏内点击确认。AI 可用 `pair_status` 查看确认结果，
+从源码运行时，在仓库根目录执行 `npm ci --prefix mcp && npm run build --prefix mcp`，
+然后用 `node <EasyBuildAi 的绝对路径>/mcp/dist/index.js` 启动。
+在游戏中执行 `/ebai help` 可直接查看并复制当前服务器的连接地址。把配对指引交给 AI 后，
+回游戏点击确认。AI 可用 `pair_status` 查看确认结果，
 也可以用 `connect` 额外测试连通性。第一次测试成功后，在线玩家会收到连接完成提示。
 连接指引和配对命令使用 `easybuildai.command.pair` 权限，默认开放给所有玩家。玩家可用 `/ebai key revoke`
 撤销本服绑定。撤销之后，原公钥的未使用挑战也不能继续认证。
