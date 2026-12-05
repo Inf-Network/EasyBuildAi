@@ -34,7 +34,16 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 
 | `/easybuildai selection` | 查看自己的 WorldEdit 选区，仅限游戏内 | `easybuildai.command.selection` | 所有人 |
 | `/easybuildai start` | 审批当前长方体选区并创建施工会话 | `easybuildai.command.start` | 所有人 |
-| `/easybuildai status <uuid>` | 按 UUID 查看自己的施工会话原始范围 | `easybuildai.command.status` | 所有人 |
+| `/easybuildai status <uuid>` | 查看自己的施工范围和任务进度 | `easybuildai.command.status` | 所有人 |
+| `/easybuildai sessions [页码]` | 查看全部本人会话、状态及点击操作 | `easybuildai.command.sessions` | 所有人 |
+| `/easybuildai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name` | 所有人 |
+| `/easybuildai name <uuid> <名称>` | 设置或修改名称，支持空格 | `easybuildai.command.name` | 所有人 |
+| `/easybuildai tp <uuid>` | 安全传送到自己的建筑 | `easybuildai.command.teleport` | 所有人 |
+| `/easybuildai commit <uuid> [说明]` | 保存建筑提交 | `easybuildai.command.commit` | 所有人 |
+| `/easybuildai history <uuid>` | 查看提交历史 | `easybuildai.command.status` | 所有人 |
+| `/easybuildai restore <uuid> <提交ID>` | 回溯到建筑提交 | `easybuildai.command.restore` | 所有人 |
+| `/easybuildai rollback <uuid> <任务ID>` | 按施工日志回滚 | `easybuildai.command.restore` | 所有人 |
+| `/easybuildai admin session delete <uuid>` | 确认后删除会话及历史 | `easybuildai.admin.session.delete` | OP |
 
 别名为 `/ebai`，根命令帮助、参数解析和 Tab 补全交由 CommandSystem 处理。
 
@@ -68,7 +77,7 @@ Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 插�
 端口需与 `pairing-port` 一致。远程连接仍须使用 HTTPS。
 EasyBuildAi 首次启用时自动生成并保存自己的 `server-id`，即使没有配置配对地址。复制配置到另一台服时将这个值留空，让新服重新生成。
 
-在运行 AI 客户端的电脑上安装 Node.js 22 或更高版本，并在仓库根目录执行：
+在运行 AI 客户端的电脑上安装 Node.js 24 或更高版本，并在仓库根目录执行：
 
 ```sh
 npm ci --prefix mcp
@@ -83,7 +92,7 @@ npm run build --prefix mcp
 撤销本服绑定。撤销之后，原公钥的未使用挑战也不能继续认证。
 
 客户端密钥保存于用户目录的 `~/.easybuildai/`，同一客户端可在多台服分别注册。
-服务器只保存公钥。工具只返回配对或连接状态。
+服务器将已确认的公钥保存在数据库。升级时会导入旧的 `player-keys.properties`，已有客户端可以继续使用原配对。工具只返回配对或连接状态。
 
 P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP、Node.js、OpenSSL
 及 JDK 21。该检查在两个临时 HTTPS 后端上启动实际 MCP stdio 进程，覆盖配对、确认、
@@ -109,13 +118,35 @@ P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP
 外部审批使用有界后台线程池，不在游戏主线程等待；同一玩家只能有一个等待中的开工请求。
 保存前再次检查重叠，两个同时获批的重叠申请最多创建一个会话。
 
-会话保存于插件数据目录的 `sessions.properties`，重启后仍保留 UUID、玩家、服务器、世界和
-原始闭区间范围。可用 `/ebai status <uuid>` 查询自己的范围，需仍然完成配对。
-P2 只创建和审批会话；提示词提到的提交、施工、`finish` 与回滚将由 P3 实现，
-本阶段不会放置方块，也没有自动结束或释放活动区域的机制。
+P3 起会话、任务与历史统一通过 Exposed 保存到数据库（默认 SQLite，可选 PostgreSQL）（DatabaseHelper + Exposed），启动时自动导入并保留
+旧 `sessions.properties`。重启后仍保留 UUID、玩家、服务器、世界、原始范围、名称和状态。
+可用 `/ebai status <uuid>` 查询，`/ebai sessions` 列出全部本人会话；UUID 支持 Tab 补全。
+默认无需外部数据库；使用 PostgreSQL 时配置数据库，见 [数据库说明](docs/database.zh-CN.md)。
 
 管理员可在测试服设置 `approval.test-provider` 为 `allow`、`deny`、`error` 或 `timeout`
 并重启，以检查允许、拒绝、异常和超时；默认 `disabled`。测试审批器也通过 Bukkit
 ServicesManager 注册，不应在正式服启用。多服务顺序和拒绝后短路由自动化测试覆盖。
 
 第三方审批插件的 Java 接入、线程约束和 API 依赖方式见 [审批 API](docs/authorization-api.zh-CN.md)。
+
+
+## P3：实时施工、回溯与会话管理
+
+已提供 `use_session`、`plan_recipe`、`plan`、`execute`、`status`、`commit`、`history`、
+`restore`、`rollback`、`retry_request` 和独立 `export` 工具。本地执行
+`npm ci --prefix mcp && npm run build --prefix mcp` 后重启 MCP 进程加载新增工具。
+
+默认通过 recipe 生成相对坐标计划并在游戏内分批施工，不生成 NBT；只有明确要求文件时才导出。
+施工前重新审批并预检整单，写入前持久记录原状态和拟写入状态。
+中断任务可查询和回滚，提交历史支持 checkpoint 回溯，保留后续人工修改并报告冲突。
+存在未确认的崩溃批次时，先回滚对应任务再保存 checkpoint，避免把未确认的方块记作完成。
+历史默认无限期保留，只有管理员明确配置正整数天数才自动清理。
+
+`/ebai sessions` 提供名称、活跃状态、查看、点击传送和命名入口；`/ebai name <uuid> <名称>` 可直接改名。
+完整命令、权限、MCP 参数、recipe 示例和清理配置见 [P3 使用说明](docs/construction.zh-CN.md)。
+
+验证：`./gradlew clean check shadowJar apiJar pairingIntegration`，`npm test --prefix mcp`。
+真实 PostgreSQL 和实际 MCP 施工联调需专用测试库，按 [数据库说明](docs/database.zh-CN.md) 配置后运行
+`./gradlew postgresIntegration constructionIntegration`。隔离 Paper 实服烟测入口为
+`mcp/test/paper-smoke.py --help`，需要已接受的 EULA、本地测试 PostgreSQL、Paper 1.21.11、
+WorldEdit 7.4.2 和缓存依赖；只修改临时测试世界。

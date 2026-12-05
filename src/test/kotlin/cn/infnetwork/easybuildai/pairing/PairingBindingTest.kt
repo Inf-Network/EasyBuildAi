@@ -1,5 +1,6 @@
 package cn.infnetwork.easybuildai.pairing
 
+import cn.infnetwork.easybuildai.construction.BuildDatabase
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.security.KeyPairGenerator
@@ -19,27 +20,30 @@ class PairingBindingTest {
         val server = UUID.randomUUID()
         val player = UUID.randomUUID()
         val audience = "https://build.example.net"
-        val service = PairingService(server, audience, directory.resolve("keys.properties"))
-        val keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
-        val encoder = Base64.getUrlEncoder().withoutPadding()
-        val publicKey = encoder.encodeToString(keyPair.public.encoded)
-        fun pair() {
-            val code = assertNotNull(service.invite(player))
-            val proof = Signature.getInstance("Ed25519").run {
-                initSign(keyPair.private)
-                update(SignedRequest.input(server.toString(), audience, "pair", "POST", "/v1/pair", code,
-                    SignedRequest.digest(publicKey)))
-                encoder.encodeToString(sign())
+        BuildDatabase(directory.resolve("test.db")).use { db ->
+            val keys = PairingKeyStore(db, directory.resolve("keys.properties"))
+            val service = PairingService(server, audience, keys)
+            val keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+            val encoder = Base64.getUrlEncoder().withoutPadding()
+            val publicKey = encoder.encodeToString(keyPair.public.encoded)
+            fun pair() {
+                val code = assertNotNull(service.invite(player))
+                val proof = Signature.getInstance("Ed25519").run {
+                    initSign(keyPair.private)
+                    update(SignedRequest.input(server.toString(), audience, "pair", "POST", "/v1/pair", code,
+                        SignedRequest.digest(publicKey)))
+                    encoder.encodeToString(sign())
+                }
+                val confirmation = assertNotNull(service.pair(code, publicKey, proof))
+                assertTrue(service.confirm(player, confirmation.request))
             }
-            val confirmation = assertNotNull(service.pair(code, publicKey, proof))
-            assertTrue(service.confirm(player, confirmation.request))
+            assertNull(service.binding(player))
+            pair()
+            val before = assertNotNull(service.binding(player))
+            service.revoke(player)
+            assertNull(service.binding(player))
+            pair()
+            assertNotEquals(before, service.binding(player))
         }
-        assertNull(service.binding(player))
-        pair()
-        val before = assertNotNull(service.binding(player))
-        service.revoke(player)
-        assertNull(service.binding(player))
-        pair()
-        assertNotEquals(before, service.binding(player))
     }
 }

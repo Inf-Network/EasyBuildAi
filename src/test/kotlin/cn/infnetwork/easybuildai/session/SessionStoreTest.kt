@@ -31,10 +31,11 @@ class SessionStoreTest {
         assertEquals(session, restored.find(session.id))
         assertTrue(restored.conflicts(world, region))
         assertNull(restored.create(player, server, world, region))
-        assertEquals(1L, Files.list(directory).use { it.count() })
+        assertTrue(Files.exists(directory.resolve("sessions.properties.db")))
         val prompt = session.prompt("https://build.example.net/ebai")
         assertTrue(prompt.contains("https://build.example.net/ebai"))
         assertTrue(prompt.contains(session.id.toString()))
+        assertTrue(prompt.contains("施工完成后请告知我。"))
         assertTrue(prompt.contains("(0, 0, 0) 到 (31, 15, 23)，包含两个端点"))
     }
 
@@ -64,11 +65,30 @@ class SessionStoreTest {
     }
 
     @Test fun `persistence failure does not reserve region`() {
-        val parent = directory.resolve("blocked")
-        val store = SessionStore(parent.resolve("sessions.properties"))
-        Files.writeString(parent, "not a directory")
-        assertFailsWith<Exception> { store.create(player, server, world, region) }
+        val store = SessionStore(directory.resolve("sessions.properties"))
+        val session = BuildSession(UUID.randomUUID(), player, server, world, region)
+        assertFailsWith<IllegalStateException> {
+            store.db.transaction { store.save(session); error("Simulated storage transaction failure") }
+        }
         assertFalse(store.conflicts(world, region))
+    }
+
+    @Test fun `P2 properties migrate once and renamed closed sessions survive restart`() {
+        val path = directory.resolve("sessions.properties")
+        val id = UUID.randomUUID()
+        Files.writeString(path, "version=1\n$id=$player,$server,$world,-20,-10,4,11,5,27\n")
+        SessionStore(path).use { store ->
+            val migrated = assertNotNull(store.find(id))
+            assertEquals(region, migrated.region)
+            store.save(migrated.copy(name = "我的城堡", state = "CLOSED"))
+        }
+        assertTrue(Files.exists(path))
+        Files.writeString(path, "a changed legacy backup is never imported twice")
+        SessionStore(path).use { store ->
+            assertEquals("我的城堡", store.find(id)?.name)
+            assertEquals("CLOSED", store.find(id)?.state)
+            assertFalse(store.conflicts(world, region))
+        }
     }
 
     @Test fun `corrupt storage fails closed rather than forgetting occupied regions`() {

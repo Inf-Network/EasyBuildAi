@@ -4,12 +4,25 @@ public-base-url: ''
 pairing-port: 20382
 # Generated on first enable. Keep stable and distinct across servers.
 server-id: ''
-# Inclusive cuboid limits for /ebai start.
+# 施工选区上限，包含两端坐标。
 session:
-  max-axis: 256
-  max-volume: 1000000
+  max-axis: 256 # X、Y、Z 任意单边的最大方块数
+  max-volume: 1000000 # 整个选区的最大体积（含空气）
 approval:
   # Per-provider timeout, 1..60000 ms. External checks run off the main thread.
   timeout-millis: 5000
   # Diagnostics only: disabled / allow / deny / error / timeout.
   test-provider: disabled
+# JDBC URL 决定使用哪个数据库。${dataFolder} 会替换为插件数据目录的绝对路径。
+database:
+  url: 'jdbc:sqlite:${dataFolder}/easybuildai.db'
+  username: ''
+  password: ''
+build:
+  max-plan-blocks: 32768
+  max-plan-chunks: 64
+  blocks-per-tick: 128
+  tick-budget-millis: 3
+session-history:
+  # 0 或留空关闭自动清理；正整数才启用。
+  retention-days: 0

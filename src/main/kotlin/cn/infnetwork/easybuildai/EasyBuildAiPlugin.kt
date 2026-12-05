@@ -2,12 +2,24 @@ package cn.infnetwork.easybuildai
 
 import cc.vastsea.zrll.commandSystem.CommandRunnerSystem
 import cc.vastsea.zrll.commandSystem.CommandSystem
+import cn.infnetwork.easybuildai.storage.DatabaseHelper
+import cn.infnetwork.easybuildai.construction.BuildDatabase
+import cn.infnetwork.easybuildai.construction.BuildRuntime
+import cn.infnetwork.easybuildai.command.BuildArguments
+import cn.infnetwork.easybuildai.command.BuildCommands
+import cn.infnetwork.easybuildai.command.NameAnvil
+import cn.infnetwork.easybuildai.command.RestorePreview
+import cn.infnetwork.easybuildai.command.SessionRef
+import cn.infnetwork.easybuildai.command.CommitRef
+import cn.infnetwork.easybuildai.command.TaskRef
+import cn.infnetwork.easybuildai.command.FreeText
 import cn.infnetwork.easybuildai.chat.MessageAction
 import cn.infnetwork.easybuildai.chat.MessageTone
 import cn.infnetwork.easybuildai.command.EasyBuildAiCommand
 import cn.infnetwork.easybuildai.pairing.PairingCommands
 import cn.infnetwork.easybuildai.pairing.PairingHttp
 import cn.infnetwork.easybuildai.pairing.PairingService
+import cn.infnetwork.easybuildai.pairing.PairingKeyStore
 import cn.infnetwork.easybuildai.api.BuildAuthorizationProvider
 import cn.infnetwork.easybuildai.session.BuildApprovals
 import cn.infnetwork.easybuildai.session.RegionLimits
@@ -26,15 +38,23 @@ import java.util.UUID
 class EasyBuildAiPlugin : JavaPlugin() {
     private var pairingHttp: PairingHttp? = null
     private var approvals: BuildApprovals? = null
+    private var restorePreview: RestorePreview? = null
+    private var nameAnvil: NameAnvil? = null
     private var sessionCommands: SessionCommands? = null
+    private var buildRuntime: BuildRuntime? = null
+    private var sessionStore: SessionStore? = null
 
     override fun onEnable() {
         saveDefaultConfig()
         val serverId = initializeServerId()
+        DatabaseHelper.initialize(config, dataFolder)
+        val store = SessionStore(dataFolder.toPath().resolve("sessions.properties"), BuildDatabase(DatabaseHelper.database))
+        sessionStore = store
+        val keys = PairingKeyStore(store.db, dataFolder.toPath().resolve("player-keys.properties"))
         val publicUrl = pairingUrl()
         val pairing = publicUrl?.let {
             try {
-                enablePairing(it, UUID.fromString(serverId))
+                enablePairing(it, UUID.fromString(serverId), keys)
             } catch (exception: IOException) {
                 logger.warning("无法启动 EasyBuildAi 配对接口，请检查 pairing-port 和插件数据目录（${exception.javaClass.simpleName}）。")
                 null
@@ -46,7 +66,9 @@ class EasyBuildAiPlugin : JavaPlugin() {
         val runner = CommandRunnerSystem()
         val commands = CommandSystem()
         commands.register(EasyBuildAiCommand(description.version))
-        commands.register(PairingCommands(publicUrl, pairing))
+        commands.register(PairingCommands(publicUrl, pairing,
+            { action -> requireNotNull(buildRuntime).onIo(action) },
+            { action -> requireNotNull(buildRuntime).onMain(action) }))
         val timeout = config.getLong("approval.timeout-millis", 5000)
         val approvalService = BuildApprovals(timeout).also { approvals = it }
         val testMode = config.getString("approval.test-provider", "disabled")!!
@@ -56,9 +78,20 @@ class EasyBuildAiPlugin : JavaPlugin() {
             server.servicesManager.register(BuildAuthorizationProvider::class.java,
                 TestApprovalProvider(testMode, timeout + 1000), this, ServicePriority.Normal)
         }
-        val store = SessionStore(dataFolder.toPath().resolve("sessions.properties"))
         val limits = RegionLimits(config.getLong("session.max-axis", 256), config.getLong("session.max-volume", 1000000))
-        val sessions = SessionCommands(this, publicUrl, pairing, store, approvalService, limits)
+        val runtime = BuildRuntime(this, store, pairing, approvalService, limits)
+        buildRuntime = runtime
+        listOf(SessionRef::class.java, CommitRef::class.java, TaskRef::class.java, FreeText::class.java).forEach {
+            commands.registerArgumentResolver(BuildArguments(store, it))
+        }
+        val anvil = NameAnvil(this)
+        nameAnvil = anvil
+        server.pluginManager.registerEvents(anvil, this)
+        val preview = RestorePreview(this)
+        restorePreview = preview
+        server.pluginManager.registerEvents(preview, this)
+        commands.register(BuildCommands(this, store, runtime, anvil, preview))
+        val sessions = SessionCommands(this, publicUrl, pairing, store, approvalService, limits, runtime)
         sessionCommands = sessions
         commands.register(sessions)
         commands.finalize(runner)
@@ -72,10 +105,13 @@ class EasyBuildAiPlugin : JavaPlugin() {
     }
 
     override fun onDisable() {
+        nameAnvil?.closeAll()
+        restorePreview?.closeAll()
         sessionCommands?.close()
+        pairingHttp?.close()
+        buildRuntime?.close() ?: sessionStore?.close()
         approvals?.close()
         server.servicesManager.unregisterAll(this)
-        pairingHttp?.close()
         pairingHttp = null
     }
 
@@ -111,8 +147,8 @@ class EasyBuildAiPlugin : JavaPlugin() {
             }
         }
 
-    private fun enablePairing(publicUrl: String, serverId: UUID): PairingService {
-        val service = PairingService(serverId, publicUrl, dataFolder.toPath().resolve("player-keys.properties"))
+    private fun enablePairing(publicUrl: String, serverId: UUID, keys: PairingKeyStore): PairingService {
+        val service = PairingService(serverId, publicUrl, keys)
         val notified = mutableSetOf<UUID>()
         pairingHttp = PairingHttp(config.getInt("pairing-port"), service, { confirmation ->
             server.scheduler.runTask(this, Runnable {
@@ -129,6 +165,8 @@ class EasyBuildAiPlugin : JavaPlugin() {
                 val player = server.getPlayer(playerId) ?: return@Runnable
                 if (notified.add(playerId)) MessageTone.SUCCESS.send(player, "EasyBuildAi 连接完成。")
             })
+        }, { actor, session, request, raw, credential ->
+            requireNotNull(buildRuntime) { "施工服务尚未启动" }.handle(actor, session, request, raw, credential).get(30, java.util.concurrent.TimeUnit.SECONDS).toString()
         })
         return service
     }

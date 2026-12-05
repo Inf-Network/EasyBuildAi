@@ -10,11 +10,12 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-internal class PairingHttp(
+internal class PairingHttp @JvmOverloads constructor(
     port: Int,
     private val service: PairingService,
     private val onPair: (PairingService.Confirmation) -> Unit,
     private val onConnect: (UUID) -> Unit,
+    private val build: ((UUID, UUID, UUID, String, Pair<String, Long>) -> String)? = null,
 ) : AutoCloseable {
     private val workers = ThreadPoolExecutor(
         4, 4, 0, TimeUnit.SECONDS, ArrayBlockingQueue(32), ThreadPoolExecutor.AbortPolicy(),
@@ -37,6 +38,7 @@ internal class PairingHttp(
             return exchange.reply(200, service.serverId.toString())
         }
         if (exchange.requestMethod != "POST") return exchange.reply(405, "unsupported")
+        if (path == "/v1/build" && build != null) return handleBuild(exchange)
         val body = exchange.requestBody.readNBytes(2049)
         if (body.size > 2048) return exchange.reply(413, "too_large")
         val fields = String(body, UTF_8).split('\n')
@@ -52,7 +54,7 @@ internal class PairingHttp(
                 exchange.reply(200, result.player.toString())
             }
             "/v1/challenge" -> {
-                if (fields.size != 3 || fields[2] !in setOf("connect", "status")) {
+                if (fields.size != 3 || fields[2] !in setOf("connect", "status", "build")) {
                     return exchange.reply(400, "invalid")
                 }
                 val player = uuid(fields[0]) ?: return exchange.reply(400, "invalid")
@@ -69,6 +71,26 @@ internal class PairingHttp(
                 exchange.reply(200, result.status)
             }
             else -> exchange.reply(404, "missing")
+        }
+    }
+
+    private fun handleBuild(exchange: HttpExchange) {
+        val body = exchange.requestBody.readNBytes(4194305)
+        if (body.size > 4194304) return exchange.reply(413, "too_large")
+        try {
+            val fields = String(body, UTF_8).split('\n')
+            require(fields.size == 5)
+            val session = requireNotNull(uuid(fields[2]))
+            val request = requireNotNull(uuid(fields[3]))
+            val raw = String(java.util.Base64.getUrlDecoder().decode(fields[4]), UTF_8)
+            val actor = service.authenticateBuild(fields[0], fields[1], session, request, raw)
+                ?: return exchange.reply(403, "denied")
+            exchange.reply(200, requireNotNull(build).invoke(actor.player, session, request, raw, actor.binding))
+        } catch (failure: Exception) {
+            val error = com.google.gson.JsonObject().apply {
+                addProperty("error", (failure.cause?.message ?: failure.message ?: "请求失败").take(256))
+            }
+            exchange.reply(400, error.toString())
         }
     }
 

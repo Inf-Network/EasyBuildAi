@@ -1,3 +1,4 @@
+import { registerConstruction } from "./tools.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod/v4";
@@ -91,5 +92,6 @@ serveStdio(() => {
             return status.parse(await request(address, route, [nonce, proof]));
         }));
     }
+    registerConstruction(mcp);
     return mcp;
 });

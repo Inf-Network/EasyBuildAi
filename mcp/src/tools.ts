@@ -1,0 +1,150 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod/v4";
+import { generate, planSchema } from "./recipe.js";
+import { operation, retryRequest, useSession } from "./construction.js";
+import { exportBuild } from "./export.js";
+
+const wrap = async (fn: () => Promise<unknown>) => {
+    try {
+        const result = await fn();
+        return {
+            content: [{ type: "text" as const, text: JSON.stringify(result) }],
+        };
+    } catch (error) {
+        return {
+            isError: true,
+            content: [
+                {
+                    type: "text" as const,
+                    text:
+                        error instanceof Error
+                            ? error.message
+                            : "Operation failed",
+                },
+            ],
+        };
+    }
+};
+export function registerConstruction(mcp: McpServer) {
+    mcp.registerTool(
+        "use_session",
+        {
+            description:
+                "Select an explicit server and session UUID from the in-game prompt. Returns an independent persistent work_ref; never chooses a recent session.",
+            inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid() }),
+        },
+        ({ server, uuid }) => wrap(() => useSession(server, uuid)),
+    );
+    mcp.registerTool(
+        "plan",
+        {
+            description:
+                "Submit a complete version-1 relative block plan. Explicit air clears blocks; omitted coordinates stay untouched. Returns plan_id, no world writes.",
+            inputSchema: z.object({ work_ref: z.uuid(), plan: planSchema }),
+        },
+        ({ work_ref, plan }) =>
+            wrap(() => operation(work_ref, { action: "plan", plan })),
+    );
+    mcp.registerTool(
+        "plan_recipe",
+        {
+            description:
+                "Default building workflow: run a JavaScript recipe in an OS sandbox using the Minecraft Builder/Lodestone api. Only block data is submitted; no NBT file. Then execute the returned plan_id.",
+            inputSchema: z.object({
+                work_ref: z.uuid(),
+                recipe: z.string().min(1).max(262144),
+            }),
+        },
+        ({ work_ref, recipe }) =>
+            wrap(async () => {
+                const generated = await generate(recipe);
+                return operation(work_ref, {
+                    action: "plan",
+                    plan: { version: 1, blocks: generated.blocks },
+                });
+            }),
+    );
+    for (const action of [
+        "status",
+        "session",
+        "history",
+        "commit",
+    ] as const) {
+        mcp.registerTool(
+            action,
+            {
+                description:
+                    action === "commit"
+                        ? "Save checkpoint when no construction or restoration tasks are pending; returns commit_id."
+                        : `Read ${action} for explicit work_ref. status reports durable progress and conflicts.`,
+                inputSchema: z.object({
+                    work_ref: z.uuid(),
+                    message: z.string().max(256).optional(),
+                }),
+            },
+            ({ work_ref, message }) =>
+                wrap(() =>
+                    operation(work_ref, {
+                        action,
+                        ...(action === "commit"
+                            ? { message: message ?? "" }
+                            : {}),
+                    }),
+                ),
+        );
+    }
+    mcp.registerTool(
+        "execute",
+        {
+            description:
+                "Queue the accepted plan. A plan can only be queued once. Current permissions and all region approvals are checked before writes.",
+            inputSchema: z.object({ work_ref: z.uuid(), plan_id: z.uuid() }),
+        },
+        ({ work_ref, plan_id }) =>
+            wrap(() => operation(work_ref, { action: "execute", plan_id })),
+    );
+    mcp.registerTool(
+        "restore",
+        {
+            description:
+                "Restore a checkpoint in batches, preserving later human changes and reporting conflicts. Ownership bypass still requires permission and region approval.",
+            inputSchema: z.object({ work_ref: z.uuid(), commit_id: z.uuid() }),
+        },
+        ({ work_ref, commit_id }) =>
+            wrap(() => operation(work_ref, { action: "restore", commit_id })),
+    );
+    mcp.registerTool(
+        "rollback",
+        {
+            description:
+                "Roll back one task including an interrupted or unconfirmed batch; preserve later human changes.",
+            inputSchema: z.object({ work_ref: z.uuid(), task_id: z.uuid() }),
+        },
+        ({ work_ref, task_id }) =>
+            wrap(() => operation(work_ref, { action: "rollback", task_id })),
+    );
+    mcp.registerTool(
+        "retry_request",
+        {
+            description:
+                "Retry a persisted request after timeout/disconnect, retaining original server/session/request/payload. Never starts a replacement task.",
+            inputSchema: z.object({ work_ref: z.uuid(), request_id: z.uuid() }),
+        },
+        ({ work_ref, request_id }) =>
+            wrap(() => retryRequest(work_ref, request_id)),
+    );
+    mcp.registerTool(
+        "export",
+        {
+            description:
+                "Only when user explicitly asks for a file: export a recipe to local vanilla NBT or Sponge .schem. No session required, no world writes.",
+            inputSchema: z.object({
+                recipe: z.string().min(1).max(262144),
+                format: z.enum(["nbt", "schem"]),
+                name: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+            }),
+        },
+        ({ recipe, format, name }) =>
+            wrap(async () => exportBuild(await generate(recipe), format, name)),
+    );
+}

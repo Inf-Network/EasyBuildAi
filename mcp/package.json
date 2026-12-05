@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "npm run build && node --test test/recipe.mjs"
   },
   "dependencies": {
+    "@mattzh72/lodestone": "0.6.0",
     "@modelcontextprotocol/server": "2.4.0",
     "zod": "4.6.7"
   },

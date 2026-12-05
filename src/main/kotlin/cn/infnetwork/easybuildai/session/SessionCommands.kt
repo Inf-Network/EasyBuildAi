@@ -13,6 +13,8 @@ import net.md_5.bungee.api.chat.ClickEvent
 import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import java.util.UUID
+import cn.infnetwork.easybuildai.command.SessionRef
+import cn.infnetwork.easybuildai.construction.BuildOperations
 
 internal class SessionCommands(
     private val plugin: JavaPlugin,
@@ -21,6 +23,7 @@ internal class SessionCommands(
     private val store: SessionStore,
     private val approvals: BuildApprovals,
     private val limits: RegionLimits,
+    private val runtime: cn.infnetwork.easybuildai.construction.BuildRuntime,
 ) : AutoCloseable {
     private val pending = mutableSetOf<UUID>()
     @Volatile private var closed = false
@@ -62,15 +65,19 @@ internal class SessionCommands(
                     error(player, "审批期间世界或选区发生变化，请重新开工。")
                     return@Runnable
                 }
-                try {
-                    val session = store.create(player.uniqueId, service.serverId, world, region)
-                    if (session == null) error(player, "选区与本世界的活动施工会话重叠。")
-                    else MessageTone.SUCCESS.send(player, "施工会话已创建：${session.id}",
-                        MessageAction("复制开工提示词", "复制后在末尾填写建造需求", ClickEvent(
-                            ClickEvent.Action.COPY_TO_CLIPBOARD, session.prompt(publicUrl))))
-                } catch (exception: Exception) {
-                    plugin.logger.warning("无法保存施工会话（${exception.javaClass.simpleName}）。")
-                    error(player, "无法保存施工会话，本次未开工，请联系管理员。")
+                pending.add(player.uniqueId)
+                runtime.onIo { store.create(player.uniqueId, service.serverId, world, region) }.whenComplete { session, failure ->
+                    runtime.onMain {
+                        pending.remove(player.uniqueId)
+                        if (failure != null) {
+                            plugin.logger.warning("无法保存施工会话（${failure.javaClass.simpleName}）。")
+                            error(player, "无法保存施工会话，本次未开工，请联系管理员。")
+                        } else if (session == null) error(player, "选区与本世界的活动施工会话重叠。")
+                        else MessageTone.SUCCESS.send(player, "施工会话已创建。",
+                            MessageAction("复制开工提示词", "复制后在末尾填写建造需求", ClickEvent(
+                                ClickEvent.Action.COPY_TO_CLIPBOARD, session.prompt(publicUrl))),
+                            MessageAction.copy("复制 UUID", session.id.toString()))
+                    }
                 }
             })
         }
@@ -78,20 +85,41 @@ internal class SessionCommands(
 
     @CommandHandler(path = "/easybuildai status <uuid>", description = "按 UUID 查看自己的施工范围",
         permission = "easybuildai.command.status", allowConsole = false)
-    fun status(player: Player, uuid: String) {
-        val id = try { UUID.fromString(uuid) } catch (_: IllegalArgumentException) {
-            return error(player, "施工会话 UUID 格式无效。")
-        }
+    fun status(player: Player, uuid: SessionRef) {
+        val id = uuid.id
         if (pairing?.registered(player.uniqueId) != true) return error(player, "请先完成配对。")
         val session = store.find(id)
         if (session == null || session.player != player.uniqueId || session.server != pairing.serverId) {
             return error(player, "找不到可访问的施工会话。")
         }
         val r = session.region
-        MessageTone.INFO.send(player, "施工会话：${session.id} · 活动中")
-        MessageTone.INFO.send(player, "世界：${session.world} · 原始范围：" +
-            "(${r.minX()}, ${r.minY()}, ${r.minZ()}) → (${r.maxX()}, ${r.maxY()}, ${r.maxZ()})")
-        MessageTone.INFO.send(player, "相对范围：(0, 0, 0) → (${r.width() - 1}, ${r.height() - 1}, ${r.length() - 1})，包含两端。")
+        MessageTone.HEADING.send(player, session.name, MessageAction.copy("复制 UUID", session.id.toString()))
+        val (state, tone) = when (session.state) {
+            "ACTIVE" -> "活跃" to MessageTone.SUCCESS
+            "FINISHING" -> "收尾中" to MessageTone.WARNING
+            else -> "已结束" to MessageTone.DETAIL
+        }
+        tone.send(player, "状态：$state")
+        MessageTone.DETAIL.send(player, "世界：${session.world}")
+        MessageTone.DETAIL.send(player, "起点：${r.minX()}, ${r.minY()}, ${r.minZ()}\n终点：${r.maxX()}, ${r.maxY()}, ${r.maxZ()}")
+        MessageTone.DETAIL.send(player, "尺寸：${r.width()} × ${r.height()} × ${r.length()}")
+        MessageTone.DETAIL.send(player, "相对终点：${r.width() - 1}, ${r.height() - 1}, ${r.length() - 1}")
+        val tasks = BuildOperations(store).tasks(id).takeLast(5)
+        if (tasks.isNotEmpty()) MessageTone.HEADING.send(player, "近期任务")
+        tasks.forEach { task ->
+            val (taskState, taskTone) = when (task.state) {
+                "COMPLETED" -> "完成" to MessageTone.SUCCESS
+                "FAILED" -> "失败" to MessageTone.ERROR
+                "CANCELLED" -> "已取消" to MessageTone.WARNING
+                "RUNNING" -> "执行中" to MessageTone.INFO
+                "QUEUED" -> "排队中" to MessageTone.INFO
+                else -> task.state to MessageTone.DETAIL
+            }
+            taskTone.send(player, "$taskState · ${task.cursor}/${task.blocks.size} 方块",
+                MessageAction.copy("复制任务 ID", task.id.toString()))
+            if (task.conflicts > 0) MessageTone.WARNING.send(player, "${task.conflicts} 处冲突")
+            task.error.takeIf { it.isNotBlank() }?.let { MessageTone.ERROR.send(player, it) }
+        }
     }
 
     private fun registrations(): List<ApprovalService> = plugin.server.servicesManager
