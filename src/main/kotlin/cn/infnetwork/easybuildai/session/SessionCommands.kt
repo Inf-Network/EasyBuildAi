@@ -104,6 +104,10 @@ internal class SessionCommands(
         MessageTone.DETAIL.send(player, "起点：${r.minX()}, ${r.minY()}, ${r.minZ()}\n终点：${r.maxX()}, ${r.maxY()}, ${r.maxZ()}")
         MessageTone.DETAIL.send(player, "尺寸：${r.width()} × ${r.height()} × ${r.length()}")
         MessageTone.DETAIL.send(player, "相对终点：${r.width() - 1}, ${r.height() - 1}, ${r.length() - 1}")
+        if (session.state == "ACTIVE" && publicUrl != null) {
+            val progress = BuildOperations(store).tasks(id).joinToString("；") { "${it.id} ${it.state} ${it.cursor}/${it.blocks.size}" }.ifBlank { "尚无任务" }
+            MessageTone.INFO.send(player, "可续接原施工。", MessageAction.copy("复制恢复提示词", session.resumePrompt(publicUrl, progress)))
+        }
         val tasks = BuildOperations(store).tasks(id).takeLast(5)
         if (tasks.isNotEmpty()) MessageTone.HEADING.send(player, "近期任务")
         tasks.forEach { task ->
@@ -120,6 +124,32 @@ internal class SessionCommands(
             if (task.conflicts > 0) MessageTone.WARNING.send(player, "${task.conflicts} 处冲突")
             task.error.takeIf { it.isNotBlank() }?.let { MessageTone.ERROR.send(player, it) }
         }
+    }
+
+    @CommandHandler(path = "/easybuildai resume", description = "恢复唯一的活动施工会话",
+        permission = "easybuildai.command.status", allowConsole = false)
+    fun resume(player: Player) {
+        if (pairing?.registered(player.uniqueId) != true) return error(player, "请先完成配对。")
+        val candidates = store.all().filter { it.player == player.uniqueId && it.server == pairing.serverId && it.state == "ACTIVE" }
+        if (candidates.size == 1) return resume(player, SessionRef(candidates.single().id))
+        if (candidates.isEmpty()) return error(player, "没有可恢复的活动会话。")
+        MessageTone.INFO.send(player, "请选择要恢复的会话：")
+        candidates.forEach { session -> MessageTone.DETAIL.send(player, session.name,
+            MessageAction("恢复 ${session.id}", "复制此会话的恢复提示词", ClickEvent(ClickEvent.Action.RUN_COMMAND, "/ebai resume ${session.id}"))) }
+    }
+
+    @CommandHandler(path = "/easybuildai resume <uuid>", description = "复制原施工会话的恢复提示词",
+        permission = "easybuildai.command.status", allowConsole = false)
+    fun resume(player: Player, uuid: SessionRef) {
+        if (pairing?.registered(player.uniqueId) != true) return error(player, "请先完成配对。")
+        val session = store.find(uuid.id)
+        if (session == null || session.player != player.uniqueId || session.server != pairing.serverId) {
+            return error(player, "找不到可访问的施工会话。")
+        }
+        if (session.state != "ACTIVE") return error(player, "会话已结束，仍可查询历史或回溯。")
+        val address = publicUrl ?: return error(player, "管理员需配置连接地址。")
+        val progress = BuildOperations(store).tasks(session.id).joinToString("；") { "${it.id} ${it.state} ${it.cursor}/${it.blocks.size}" }.ifBlank { "尚无任务" }
+        MessageTone.SUCCESS.send(player, "已找到原施工会话。", MessageAction.copy("复制恢复提示词", session.resumePrompt(address, progress)))
     }
 
     private fun registrations(): List<ApprovalService> = plugin.server.servicesManager

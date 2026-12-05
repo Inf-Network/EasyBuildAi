@@ -1,13 +1,14 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod/v4";
 import { generate, planSchema } from "./recipe.js";
-import { operation, retryRequest, useSession } from "./construction.js";
+import { operation, retryRequest, useSession, listSessions } from "./construction.js";
 import { exportBuild } from "./export.js";
 
 const wrap = async (fn: () => Promise<unknown>) => {
     try {
         const result = await fn();
         return {
+            structuredContent: result as Record<string, unknown>,
             content: [{ type: "text" as const, text: JSON.stringify(result) }],
         };
     } catch (error) {
@@ -35,6 +36,18 @@ export function registerConstruction(mcp: McpServer) {
         },
         ({ server, uuid }) => wrap(() => useSession(server, uuid)),
     );
+    mcp.registerTool("set_requirement", {
+        description: "Persist the player's explicitly supplied original building request, or an explicit change, for recovery. Never infer missing chat text.",
+        inputSchema: z.object({ work_ref: z.uuid(), requirement: z.string().max(16000) }),
+    }, ({ work_ref, requirement }) => wrap(() => operation(work_ref, { action: "set_requirement", requirement })));
+    mcp.registerTool("list_sessions", {
+        description: "List accessible active sessions on an explicit server. Ask the player to choose when multiple candidates exist; never select the most recent.",
+        inputSchema: z.object({ server: z.url().max(512) }),
+    }, ({ server }) => wrap(() => listSessions(server)));
+    mcp.registerTool("resume_session", {
+        description: "Recover an explicit original session and durable plans/tasks after reconnect. Does not execute or restart tasks. Carry the returned work_ref on subsequent calls.",
+        inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid() }),
+    }, ({ server, uuid }) => wrap(() => useSession(server, uuid, true)));
     mcp.registerTool(
         "plan",
         {

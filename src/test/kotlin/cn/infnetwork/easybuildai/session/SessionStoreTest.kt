@@ -39,6 +39,49 @@ class SessionStoreTest {
         assertTrue(prompt.contains("(0, 0, 0) 到 (31, 15, 23)，包含两个端点"))
     }
 
+    @Test fun `recovery filters identity and lifecycle without refreshing activity`() {
+        SessionStore(directory.resolve("filter.properties")).use { store ->
+            val session = assertNotNull(store.create(player, server, world, region))
+            val other = session.copy(id = UUID.randomUUID(), player = UUID.randomUUID())
+            val closed = session.copy(id = UUID.randomUUID(), state = "CLOSED")
+            val foreign = session.copy(id = UUID.randomUUID(), server = UUID.randomUUID())
+            listOf(other, closed, foreign).forEach(store::save)
+            val operations = cn.infnetwork.easybuildai.construction.BuildOperations(store)
+            val listed = operations.listSessions(player, server).getAsJsonArray("sessions")
+            assertEquals(1, listed.size())
+            assertEquals(session.id.toString(), listed[0].asJsonObject.get("id").asString)
+            assertFailsWith<IllegalArgumentException> { operations.resume(player, other.id) }
+            assertFailsWith<IllegalArgumentException> { operations.resume(player, closed.id) }
+            operations.setRequirement(player, session.id, "保存的需求")
+            val recovered = operations.resume(player, session.id)
+            assertEquals(31, recovered.getAsJsonObject("relative_bounds").getAsJsonArray("max")[0].asInt)
+            assertFailsWith<IllegalArgumentException> { operations.setRequirement(player, session.id, "x".repeat(16001)) }
+            assertFailsWith<IllegalArgumentException> { operations.setRequirement(player, other.id, "不能覆盖") }
+            assertEquals(session.activity, store.find(session.id)?.activity)
+            assertEquals("保存的需求", store.find(session.id)?.requirement)
+            assertTrue(operations.tasks(session.id).isEmpty())
+        }
+    }
+
+    @Test fun `recovery retains explicitly saved requirement and original prompt identity`() {
+        val path = directory.resolve("recovery.properties")
+        val original = SessionStore(path).use { store ->
+            val session = assertNotNull(store.create(player, server, world, region))
+            assertNull(session.requirement)
+            session.copy(requirement = "石头小屋，保留门前树木").also(store::save)
+        }
+        SessionStore(path).use { store ->
+            val restored = assertNotNull(store.find(original.id))
+            assertEquals(original, restored)
+            val prompt = restored.resumePrompt("https://new.example/ebai", "RUNNING 4/12")
+            assertTrue(prompt.contains(original.id.toString()))
+            assertTrue(prompt.contains("https://new.example/ebai"))
+            assertTrue(prompt.contains("(31, 15, 23)"))
+            assertTrue(prompt.contains("RUNNING 4/12"))
+            assertTrue(prompt.contains("避免重复施工"))
+        }
+    }
+
     @Test fun `inclusive contact conflicts but adjacent block and other world do not`() {
         val store = SessionStore(directory.resolve("sessions.properties"))
         assertNotNull(store.create(player, server, world, region))

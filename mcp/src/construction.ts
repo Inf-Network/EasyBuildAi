@@ -42,6 +42,15 @@ export async function remote(server: string, route: string, fields?: string[]) {
         );
     return data.toString("utf8");
 }
+export async function listSessions(server: string) {
+    // The signed protocol always carries a UUID; discovery uses a reserved target
+    // and never persists a work reference or chooses a construction session.
+    const work = await target(server, "00000000-0000-0000-0000-000000000000");
+    return {
+        ...(await send(work, randomUUID(), JSON.stringify({ action: "list_sessions" }))),
+        next: "Ask the player to select a UUID, then call resume_session. Never choose the most recent session.",
+    };
+}
 export async function readWork(ref: string): Promise<Work> {
     if (!refs.test(ref)) throw Error("Invalid work_ref");
     return JSON.parse(await readFile(join(root, ref + ".work"), "utf8"));
@@ -55,7 +64,7 @@ async function save(path: string, value: unknown) {
     });
     await rename(temporary, path);
 }
-export async function useSession(server: string, session: string) {
+async function target(server: string, session: string): Promise<Work> {
     const url = new URL(server);
     if (
         (url.protocol !== "https:" &&
@@ -70,18 +79,21 @@ export async function useSession(server: string, session: string) {
     const serverId = await remote(server, "/v1/info");
     const player = await binding(serverId + "|" + server);
     if (!player) throw Error("Not paired");
-    const work = { server, serverId, player, session };
+    return { server, serverId, player, session };
+}
+export async function useSession(server: string, session: string, resume = false) {
+    const work = await target(server, session);
     const snapshot = await send(
         work,
         randomUUID(),
-        JSON.stringify({ action: "session" }),
+        JSON.stringify({ action: resume ? "resume_session" : "session" }),
     );
     const work_ref = randomUUID();
     await save(join(root, work_ref + ".work"), work);
     return {
         work_ref,
         ...snapshot,
-        next: "Carry work_ref on all subsequent calls. Generate plan, execute, and poll status.",
+        next: "Carry work_ref on all subsequent calls. Check existing plans and task progress before submitting or executing; never repeat existing work.",
     };
 }
 async function send(work: Work, request: string, raw: string) {
