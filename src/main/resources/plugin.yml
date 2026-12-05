@@ -2,7 +2,8 @@ name: EasyBuildAi
 version: '${version}'
 main: cn.infnetwork.easybuildai.EasyBuildAiPlugin
 api-version: '1.21.11'
-description: EasyBuildAi 建筑辅助插件
+description: 在 WorldEdit 选区内通过 EasyBuildAi Builder MCP 分批施工、保存版本和回溯。
+website: https://www.npmjs.com/package/@infnetwork/easybuildai-mcp
 softdepend: [WorldEdit]
 commands:
   easybuildai:

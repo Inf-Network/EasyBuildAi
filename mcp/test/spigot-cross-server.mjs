@@ -168,6 +168,9 @@ async function pair(state, client, tool) {
     const code = await message(client, /配对码 ([\w-]{32})/, () => client.bot.chat("/ebai help"));
     assert(client.inbox.slice(start).some(entry => entry.toString().includes("本服连接地址：" + state.url)),
         "The help message must show the configured address directly");
+    const install = /(npx --yes @infnetwork\/easybuildai-mcp@1\.0\.0)/;
+    assert(client.inbox.slice(start).some(entry => findString(entry.json, install)),
+        "The help message must offer the full MCP launch command");
     const result = await message(client, /(\/(?:easybuildai|ebai) key confirm [\w-]+)/, () => {
         state.pair = tool("pair", { server: state.url, code });
     });
