@@ -35,6 +35,7 @@ class SessionStoreTest {
         val prompt = session.prompt("https://build.example.net/ebai")
         assertTrue(prompt.contains("https://build.example.net/ebai"))
         assertTrue(prompt.contains(session.id.toString()))
+        assertTrue(prompt.contains("由我在游戏内运行 /ebai finish"))
         assertTrue(prompt.contains("(0, 0, 0) 到 (31, 15, 23)，包含两个端点"))
     }
 

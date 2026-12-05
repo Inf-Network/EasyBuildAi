@@ -18,7 +18,7 @@ internal data class BuildSession(
             "本次选区使用相对坐标，施工范围从 (0, 0, 0) 到 " +
             "(${region.width() - 1}, ${region.height() - 1}, ${region.length() - 1})，包含两个端点。" +
             "请在这个范围内生成施工计划，提交后开始分批施工，告诉我进度。" +
-            "整个建造需求完成后调用 finish 结束会话。我的建造需求是："
+            "施工完成后请告知我，由我在游戏内运行 /ebai finish 结束会话。我的建造需求是："
 }
 
 /** P2 properties are imported once and retained as a backup. Production state is managed by Exposed. */

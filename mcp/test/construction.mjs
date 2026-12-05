@@ -134,11 +134,12 @@ try {
         message: "first checkpoint",
     });
     assert.match(commit.commit_id, /^[a-f0-9-]{36}$/);
-    const denied = await call("tools/call", {
-        name: "finish",
-        arguments: { work_ref },
-    });
-    assert(denied.isError);
+    const { tools } = await call("tools/list", {});
+    assert(!tools.some((entry) => entry.name === "finish"));
+    await assert.rejects(
+        () => call("tools/call", { name: "finish", arguments: { work_ref } }),
+        /Tool finish not found/,
+    );
     console.log(
         "P3 integration: actual MCP stdio + signed HTTP + PostgreSQL + recipe + batched engine + dedup + checkpoint + unavailable MCP finish passed (world access simulated).",
     );

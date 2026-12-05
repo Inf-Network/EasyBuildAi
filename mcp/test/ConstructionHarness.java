@@ -52,7 +52,7 @@ class ConstructionHarness {
                         java.util.function.Supplier<JsonObject> operation = () -> switch (action) {
                             case "plan" -> operations.plan(compiler.compile(own, input.getAsJsonObject("plan"), world::canonical));
                             case "execute" -> operations.execute(own, player, UUID.fromString(input.get("plan_id").getAsString()));
-                            case "finish" -> operations.finish(own);
+                            case "finish" -> throw new IllegalArgumentException("Finish is only available in Minecraft");
                             case "commit" -> operations.commit(own, player, input.get("message").getAsString());
                             case "restore" -> operations.restore(own, player, UUID.fromString(input.get("commit_id").getAsString()));
                             case "rollback" -> operations.rollback(own, player, UUID.fromString(input.get("task_id").getAsString()));
