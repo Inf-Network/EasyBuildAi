@@ -95,7 +95,7 @@ Paper 1.21.11 与 WorldEdit 7.4.2 已验证游戏内创建会话。纯 Spigot �
 
 ## 阶段 3 · 实时施工、提交历史与回溯
 
-**状态：开发完成，自动化和隔离 Paper 烟测通过，尚未合并。** 已实现 recipe/直接计划、
+**状态：P3 开发完成。** 最终版本通过自动化和 MCP 集成验证；隔离 Paper 烟测已在前一版通过，真人交互与纯 Spigot 验收单独跟踪。 已实现 recipe/直接计划、
 签名提交、分批执行、进度、checkpoint/history/restore/rollback、保留期与管理员确认删除。
 额外提供游戏内会话列表、铁砧命名、私人回溯预览、活跃状态、点击安全传送和 UUID/提交/任务 ID 补全。
 数据库沿用 McGis 的 DatabaseHelper + Exposed 模式，默认 SQLite，可选 PostgreSQL，配置及 P2 导入见
