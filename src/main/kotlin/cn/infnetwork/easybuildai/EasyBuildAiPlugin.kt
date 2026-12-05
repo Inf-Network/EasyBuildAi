@@ -8,6 +8,7 @@ import cn.infnetwork.easybuildai.construction.BuildRuntime
 import cn.infnetwork.easybuildai.command.BuildArguments
 import cn.infnetwork.easybuildai.command.BuildCommands
 import cn.infnetwork.easybuildai.command.NameAnvil
+import cn.infnetwork.easybuildai.command.RestorePreview
 import cn.infnetwork.easybuildai.command.SessionRef
 import cn.infnetwork.easybuildai.command.CommitRef
 import cn.infnetwork.easybuildai.command.TaskRef
@@ -37,6 +38,7 @@ import java.util.UUID
 class EasyBuildAiPlugin : JavaPlugin() {
     private var pairingHttp: PairingHttp? = null
     private var approvals: BuildApprovals? = null
+    private var restorePreview: RestorePreview? = null
     private var nameAnvil: NameAnvil? = null
     private var sessionCommands: SessionCommands? = null
     private var buildRuntime: BuildRuntime? = null
@@ -85,7 +87,10 @@ class EasyBuildAiPlugin : JavaPlugin() {
         val anvil = NameAnvil(this)
         nameAnvil = anvil
         server.pluginManager.registerEvents(anvil, this)
-        commands.register(BuildCommands(this, store, runtime, anvil))
+        val preview = RestorePreview(this)
+        restorePreview = preview
+        server.pluginManager.registerEvents(preview, this)
+        commands.register(BuildCommands(this, store, runtime, anvil, preview))
         val sessions = SessionCommands(this, publicUrl, pairing, store, approvalService, limits, runtime)
         sessionCommands = sessions
         commands.register(sessions)
@@ -101,6 +106,7 @@ class EasyBuildAiPlugin : JavaPlugin() {
 
     override fun onDisable() {
         nameAnvil?.closeAll()
+        restorePreview?.closeAll()
         sessionCommands?.close()
         pairingHttp?.close()
         buildRuntime?.close() ?: sessionStore?.close()

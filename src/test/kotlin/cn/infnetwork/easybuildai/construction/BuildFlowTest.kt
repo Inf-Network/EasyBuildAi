@@ -95,6 +95,15 @@ class BuildFlowTest {
                 val b = plan(s, session, Voxel(0, 0, 0, "minecraft:dirt"), Voxel(1, 0, 0, "minecraft:stone"), Voxel(2, 0, 0, "minecraft:stone"))
                 ops.execute(session, actor, b.id); drain(e, s)
                 ops.commit(session, actor, "second")
+                val tasksBefore = ops.tasks(session.id)
+                val stateBefore = s.find(session.id)
+                val (_, changes) = ops.previewRestore(actor, session.id, first)
+                assertEquals("minecraft:stone", changes.single { it.block.x == 0 }.after)
+                assertEquals("minecraft:air", changes.single { it.block.x == 1 }.after)
+                assertEquals(tasksBefore, ops.tasks(session.id))
+                assertEquals(stateBefore, s.find(session.id))
+                assertEquals("minecraft:dirt", world.blocks["0,0,0"])
+                assertFailsWith<IllegalArgumentException> { ops.previewRestore(UUID.randomUUID(), session.id, first) }
                 world.blocks["2,0,0"] = "minecraft:dirt"
                 ops.restore(session, actor, first); drain(e, s)
                 assertEquals("minecraft:stone", world.blocks["0,0,0"])

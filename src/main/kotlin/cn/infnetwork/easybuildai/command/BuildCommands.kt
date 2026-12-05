@@ -12,7 +12,7 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import java.util.UUID
 
-internal class BuildCommands(private val plugin: JavaPlugin, private val store: SessionStore, private val runtime: BuildRuntime, private val nameAnvil: NameAnvil) {
+internal class BuildCommands(private val plugin: JavaPlugin, private val store: SessionStore, private val runtime: BuildRuntime, private val nameAnvil: NameAnvil, private val preview: RestorePreview) {
     private val confirmations = mutableMapOf<UUID, Pair<UUID, Long>>()
     @CommandHandler(path = "/easybuildai sessions", description = "查看自己创建的所有建筑会话", permission = "easybuildai.command.sessions", allowConsole = false)
     fun sessions(player: Player) = sessionsPage(player, 1)
@@ -107,8 +107,22 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
     fun commitMessage(player: Player, uuid: SessionRef, message: FreeText) = call(player, uuid, "commit", "message", message.value)
     @CommandHandler(path = "/easybuildai history <uuid>", description = "查看建筑提交历史", permission = "easybuildai.command.status", allowConsole = false)
     fun history(player: Player, uuid: SessionRef) = call(player, uuid, "history")
+    @CommandHandler(path = "/easybuildai preview <uuid> <commit>", description = "仅向自己显示回溯预览", permission = "easybuildai.command.restore", allowConsole = false)
+    fun preview(player: Player, uuid: SessionRef, commit: CommitRef) {
+        val actor = player.uniqueId
+        preview.load(player) { runtime.onIo { runtime.operations.previewRestore(actor, uuid.id, commit.id) } }
+    }
+
+    @CommandHandler(path = "/easybuildai preview cancel", description = "关闭个人回溯预览", permission = "easybuildai.command.restore", allowConsole = false)
+    fun cancelPreview(player: Player) {
+        if (preview.clear(player.uniqueId)) MessageTone.INFO.send(player, "已关闭回溯预览。")
+    }
+
     @CommandHandler(path = "/easybuildai restore <uuid> <commit>", description = "回溯到指定建筑提交", permission = "easybuildai.command.restore", allowConsole = false)
-    fun restore(player: Player, uuid: SessionRef, commit: CommitRef) = call(player, uuid, "restore", "commit_id", commit.id.toString())
+    fun restore(player: Player, uuid: SessionRef, commit: CommitRef) {
+        preview.clear(player.uniqueId)
+        call(player, uuid, "restore", "commit_id", commit.id.toString())
+    }
     @CommandHandler(path = "/easybuildai rollback <uuid> <task>", description = "按任务记录回滚", permission = "easybuildai.command.restore", allowConsole = false)
     fun rollback(player: Player, uuid: SessionRef, task: TaskRef) = call(player, uuid, "rollback", "task_id", task.id.toString())
     @CommandHandler(path = "/easybuildai admin session delete <uuid>", description = "确认后删除会话及历史", permission = "easybuildai.admin.session.delete", allowConsole = false)
@@ -138,7 +152,8 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
                     val c = item.asJsonObject
                     val id = c.get("id").asString
                     MessageTone.INFO.send(player, c.get("message").asString.ifBlank { "未填写说明" },
-                        action("回溯", "/ebai restore ${uuid.id} $id"), MessageAction.copy("复制 ID", id))
+                        action("预览", "/ebai preview ${uuid.id} $id"), action("回溯", "/ebai restore ${uuid.id} $id"),
+                        MessageAction.copy("复制 ID", id))
                 }
             } else {
                 when {

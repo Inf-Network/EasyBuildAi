@@ -16,6 +16,8 @@
 | `/ebai finish [uuid]` | 收尾，当前批次后停止，保留已放置方块并释放区域；省略 UUID 仅用于本人唯一未结束会话 | `easybuildai.command.finish`（所有人） |
 | `/ebai commit <uuid> [说明]` | 无运行或排队任务时保存 checkpoint，返回提交 ID | `easybuildai.command.commit`（所有人） |
 | `/ebai history <uuid>` | 查看最近 20 个提交和回溯按钮；MCP history 可读全部提交 | `easybuildai.command.status`（所有人） |
+| `/ebai preview <uuid> <提交ID>` | 仅向本人显示已加载的回溯变更；不改动世界，不创建任务 | `easybuildai.command.restore`（所有人） |
+| `/ebai preview cancel` | 退出个人预览；预览也会在 60 秒后自动退出 | `easybuildai.command.restore`（所有人） |
 | `/ebai restore <uuid> <提交ID>` | 回溯到指定提交，以新任务逐批执行 | `easybuildai.command.restore`（所有人） |
 | `/ebai rollback <uuid> <任务ID>` | 按单次任务日志回滚，包括中断任务 | `easybuildai.command.restore`（所有人） |
 | `/ebai admin session delete <uuid>` | 显示名称、UUID、提交数，30 秒内点击确认删除；保留世界方块 | `easybuildai.admin.session.delete`（OP） |

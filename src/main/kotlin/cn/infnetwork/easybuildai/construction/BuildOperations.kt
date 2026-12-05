@@ -70,6 +70,24 @@ internal class BuildOperations(val store: SessionStore) {
         require(session.state != "FINISHING") { "会话正在收尾" }
         require(!store.busy(session.id)) { "请先等待或结束当前任务" }
         require(!store.conflicts(session.world, session.region, session.id)) { "回溯区域与其他活动会话重叠" }
+        val projection = restoreProjection(session, commitId)
+        require(projection.blocks.isNotEmpty()) { "没有可回溯的方块" }
+        return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, null, "RESTORE", projection.blocks, projection.expected))
+    }
+
+    fun previewRestore(actor: UUID, sessionId: UUID, commitId: UUID): Pair<BuildSession, List<Change>> = db.transaction {
+        val session = access(actor, sessionId)
+        require(!store.busy(session.id)) { "请先等待当前任务结束" }
+        val projection = restoreProjection(session, commitId)
+        session to projection.blocks.mapNotNull { block ->
+            val before = requireNotNull(projection.expected[block.key()])
+            if (before == block.state) null else Change(block, before, block.state)
+        }
+    }
+
+    private data class RestoreProjection(val blocks: List<Voxel>, val expected: Map<String, String>)
+
+    private fun restoreProjection(session: BuildSession, commitId: UUID): RestoreProjection {
         val commit = requireNotNull(db.get("commit", commitId, Checkpoint::class.java)) { "提交不存在" }
         require(commit.session == session.id) { "提交不属于该会话" }
         require(tasks(session.id).none { it.pending.isNotEmpty() }) { "存在未确认批次，请先回滚对应任务" }
@@ -77,8 +95,7 @@ internal class BuildOperations(val store: SessionStore) {
         val expected = originals.toMutableMap()
         tasks(session.id).forEach { t -> t.journal.forEach { c -> originals.putIfAbsent(c.block.key(), c.before); expected[c.block.key()] = c.after } }
         val blocks = originals.map { (key, original) -> voxel(key, commit.states[key] ?: original) }
-        require(blocks.isNotEmpty()) { "没有可回溯的方块" }
-        return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, null, "RESTORE", blocks, expected))
+        return RestoreProjection(blocks, expected)
     }
     fun rollback(session: BuildSession, actor: UUID, taskId: UUID): JsonObject {
         require(session.state != "FINISHING") { "会话正在收尾" }
