@@ -34,6 +34,7 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 
 | `/easybuildai selection` | 查看自己的 WorldEdit 选区，仅限游戏内 | `easybuildai.command.selection` | 所有人 |
 | `/easybuildai start` | 审批当前长方体选区并创建施工会话 | `easybuildai.command.start` | 所有人 |
+| `/easybuildai resume [uuid]` | 复制原会话恢复提示词；多个会话先选择 | `easybuildai.command.status` | 所有人 |
 | `/easybuildai status <uuid>` | 查看自己的施工范围和任务进度 | `easybuildai.command.status` | 所有人 |
 | `/easybuildai sessions [页码]` | 查看全部本人会话、状态及点击操作 | `easybuildai.command.sessions` | 所有人 |
 | `/easybuildai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name` | 所有人 |
@@ -132,7 +133,7 @@ ServicesManager 注册，不应在正式服启用。多服务顺序和拒绝后�
 
 ## P3：实时施工、回溯与会话管理
 
-已提供 `use_session`、`plan_recipe`、`plan`、`execute`、`status`、`commit`、`history`、
+已提供 `list_sessions`、`resume_session`、`set_requirement`、`use_session`、`plan_recipe`、`plan`、`execute`、`status`、`commit`、`history`、
 `restore`、`rollback`、`retry_request` 和独立 `export` 工具。本地执行
 `npm ci --prefix mcp && npm run build --prefix mcp` 后重启 MCP 进程加载新增工具。
 

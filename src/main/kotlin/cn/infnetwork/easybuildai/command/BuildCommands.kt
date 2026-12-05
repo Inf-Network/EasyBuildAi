@@ -29,6 +29,7 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
                 else -> "已结束" to MessageTone.DETAIL
             }
             MessageTone.INFO.send(player, session.name)
+            if (session.state == "ACTIVE") MessageTone.INFO.send(player, "续接施工", action("复制恢复提示词", "/ebai resume ${session.id}"))
             tone.send(player, state + if (store.busy(session.id)) " · 任务进行中" else "",
                 action("查看", "/ebai status ${session.id}"),
                 action("传送", "/ebai tp ${session.id}"),

@@ -12,8 +12,33 @@ internal class BuildOperations(val store: SessionStore) {
     fun access(actor: UUID, id: UUID, bypass: Boolean = false): BuildSession = requireNotNull(store.find(id)) { "找不到施工会话" }.also {
         require(it.player == actor || bypass) { "没有访问该会话的权限" }
     }
+    fun listSessions(actor: UUID, server: UUID): JsonObject = JsonObject().apply {
+        add("sessions", BuildDatabase.json.toJsonTree(store.all().filter {
+            it.player == actor && it.server == server && it.state == "ACTIVE"
+        }))
+    }
+    fun resume(actor: UUID, id: UUID): JsonObject {
+        val session = access(actor, id)
+        require(session.state == "ACTIVE") { "会话已结束，仍可查询历史或回溯" }
+        return status(id)
+    }
+    fun setRequirement(actor: UUID, id: UUID, text: String): JsonObject {
+        val session = access(actor, id)
+        require(session.state == "ACTIVE") { "会话已结束" }
+        require(text.length <= 16000) { "需求最多 16000 字符" }
+        store.save(session.copy(requirement = text))
+        return status(id)
+    }
     fun status(id: UUID): JsonObject = JsonObject().apply {
-        add("session", BuildDatabase.json.toJsonTree(requireNotNull(store.find(id))))
+        val session = requireNotNull(store.find(id))
+        add("session", BuildDatabase.json.toJsonTree(session))
+        add("relative_bounds", BuildDatabase.json.toJsonTree(mapOf(
+            "min" to listOf(0, 0, 0),
+            "max" to listOf(session.region.width() - 1, session.region.height() - 1, session.region.length() - 1),
+        )))
+        add("plans", BuildDatabase.json.toJsonTree(db.list("plan", Plan::class.java, id).map { plan ->
+            JsonObject().apply { addProperty("id", plan.id.toString()); addProperty("blocks", plan.blocks.size) }
+        }))
         add("tasks", BuildDatabase.json.toJsonTree(tasks(id).map { task ->
             JsonObject().apply {
                 addProperty("id", task.id.toString()); addProperty("kind", task.kind)

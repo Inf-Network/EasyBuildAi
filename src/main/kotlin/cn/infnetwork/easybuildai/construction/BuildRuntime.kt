@@ -69,7 +69,7 @@ internal class BuildRuntime(
         return bypass
     }
     private fun permissionFor(action: String) = when (action) {
-        "session", "status", "history" -> "easybuildai.command.status"
+        "session", "status", "history", "resume_session" -> "easybuildai.command.status"
         "commit" -> "easybuildai.command.commit"
         "restore", "rollback" -> "easybuildai.command.restore"
         else -> "easybuildai.command.build"
@@ -125,8 +125,9 @@ internal class BuildRuntime(
         val credential = expectedBinding ?: requireNotNull(pairing?.binding(actor)) { "配对已撤销" }
         val input = BuildDatabase.json.fromJson(raw, JsonObject::class.java)
         val action = input.get("action")?.asString ?: error("缺少 action")
-        require(action in setOf("session", "status", "plan", "execute", "commit", "history", "restore", "rollback")) { "未知操作" }
+        require(action in setOf("session", "status", "plan", "execute", "commit", "history", "restore", "rollback", "list_sessions", "resume_session", "set_requirement")) { "未知操作" }
         val fields = when (action) {
+            "set_requirement" -> setOf("action", "requirement")
             "plan" -> setOf("action", "plan")
             "execute" -> setOf("action", "plan_id")
             "restore" -> setOf("action", "commit_id")
@@ -135,6 +136,14 @@ internal class BuildRuntime(
             else -> setOf("action")
         }
         require(input.keySet().all { it in fields }) { "请求含未知字段" }
+        if (action == "list_sessions") return onMain {
+            require(pairing?.binding(actor) == credential) { "配对授权已变化" }
+            val player = requireNotNull(Bukkit.getPlayer(actor)) { "玩家需要在线" }
+            require(player.hasPermission("easybuildai.command.status")) { "缺少操作权限" }
+        }.thenCompose { onIo {
+            require(pairing?.binding(actor) == credential) { "配对授权已变化" }
+            operations.listSessions(actor, requireNotNull(pairing).serverId)
+        } }
         return onMain {
             require(pairing?.binding(actor) == credential) { "配对授权已变化" }
             val session = requireNotNull(store.find(sessionId)) { "会话不存在" }
@@ -146,16 +155,18 @@ internal class BuildRuntime(
             planFuture.thenCompose { plan -> CompletableFuture.supplyAsync({
                 val service = requireNotNull(pairing)
                 require(service.binding(actor) == credential) { "配对已变化" }
-                val readOnly = action in setOf("session", "status", "history")
+                val readOnly = action in setOf("session", "status", "history", "resume_session")
                 fun operation(): JsonObject {
                     // Ownership and lifecycle are re-read inside the acceptance transaction.
                     require(service.binding(actor) == credential) { "配对已变化" }
                     val session = requireNotNull(store.find(sessionId))
                     return when (action) {
                         "session", "status" -> operations.status(sessionId)
+                        "resume_session" -> operations.resume(actor, sessionId)
                         "history" -> JsonObject().apply { add("commits", BuildDatabase.json.toJsonTree(operations.history(sessionId).map {
                             JsonObject().apply { addProperty("id", it.id.toString()); addProperty("parent", it.parent?.toString()); addProperty("author", it.author.toString()); addProperty("time", it.time); addProperty("message", it.message) }
                         })) }
+                        "set_requirement" -> operations.setRequirement(actor, sessionId, input.get("requirement").asString)
                         "plan" -> operations.plan(requireNotNull(plan))
                         "execute" -> operations.execute(session, actor, UUID.fromString(input.get("plan_id").asString))
                         "commit" -> operations.commit(session, actor, input.get("message")?.asString.orEmpty())

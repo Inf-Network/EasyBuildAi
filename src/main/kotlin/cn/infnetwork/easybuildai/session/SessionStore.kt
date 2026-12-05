@@ -11,8 +11,14 @@ import java.util.UUID
 internal data class BuildSession(
     val id: UUID, val player: UUID, val server: UUID, val world: UUID, val region: BuildRegion,
     val name: String = "未命名建筑", val state: String = "ACTIVE",
+    val requirement: String? = null,
     val created: Long = System.currentTimeMillis(), val activity: Long = created,
 ) {
+    fun resumePrompt(publicUrl: String, progress: String): String =
+        "请用 EasyBuildAi Builder MCP 的 resume_session 恢复 $publicUrl 上的施工会话 $id。" +
+            "施工范围为 (0, 0, 0) 到 (${region.width() - 1}, ${region.height() - 1}, ${region.length() - 1})，包含两端。" +
+            "任务状态：$progress。请先恢复并检查原计划与任务状态，避免重复施工。"
+
     fun prompt(publicUrl: String): String =
         "请用已注册的 EasyBuildAi Builder MCP 工具在 $publicUrl 的施工会话 $id 中建造。" +
             "本次选区使用相对坐标，施工范围从 (0, 0, 0) 到 " +

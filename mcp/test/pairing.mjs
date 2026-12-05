@@ -85,7 +85,7 @@ try {
     }
     await call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "p1-test", version: "1" } });
     mcp.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-    assert.deepEqual((await call("tools/list", {})).tools.map((tool) => tool.name).sort(), ["commit", "connect", "execute", "export", "history", "pair", "pair_status", "plan", "plan_recipe", "restore", "retry_request", "rollback", "session", "status", "use_session"]);
+    assert.deepEqual((await call("tools/list", {})).tools.map((tool) => tool.name).sort(), ["commit", "connect", "execute", "export", "history", "list_sessions", "pair", "pair_status", "plan", "plan_recipe", "restore", "resume_session", "retry_request", "rollback", "session", "set_requirement", "status", "use_session"]);
     async function tool(name, args, expected) {
         const result = await call("tools/call", { name, arguments: args });
         assert.deepEqual(result.structuredContent, { status: expected });
