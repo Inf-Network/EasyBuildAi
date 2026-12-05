@@ -78,11 +78,10 @@ Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 插�
 端口需与 `pairing-port` 一致。远程连接仍须使用 HTTPS。
 EasyBuildAi 首次启用时自动生成并保存自己的 `server-id`，即使没有配置配对地址。复制配置到另一台服时将这个值留空，让新服重新生成。
 
-在运行 AI 客户端的电脑上安装 Node.js 24 或更高版本。MCP 包发布到 npm 后，
-在客户端添加 stdio MCP 服务器，命令为 `npx`，参数如下：
+在运行 AI 客户端的电脑上安装 Node.js 24 或更高版本。在客户端添加 stdio MCP 服务器，命令为 `npx`，参数如下：
 
 ```json
-["--yes", "easybuildai-mcp@1.0.0"]
+["--yes", "@infnetwork/easybuildai-mcp@1.0.0"]
 ```
 
 从源码运行时，在仓库根目录执行 `npm ci --prefix mcp && npm run build --prefix mcp`，

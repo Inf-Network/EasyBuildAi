@@ -1,5 +1,5 @@
 {
-  "name": "easybuildai-mcp",
+  "name": "@infnetwork/easybuildai-mcp",
   "version": "1.0.0",
   "type": "module",
   "engines": {
@@ -32,5 +32,9 @@
   "bundleDependencies": [
     "@mattzh72/lodestone",
     "three"
-  ]
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }
