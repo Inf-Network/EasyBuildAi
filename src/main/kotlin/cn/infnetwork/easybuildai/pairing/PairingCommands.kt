@@ -30,6 +30,7 @@ internal class PairingCommands(
             MessageTone.ERROR.send(sender, "当前无法连接 EasyBuildAi。")
             return
         }
+        MessageTone.DETAIL.send(sender, "本服连接地址：$publicUrl", MessageAction.copy("复制地址", publicUrl))
         if (pairing.registered(sender.uniqueId)) {
             MessageTone.SUCCESS.send(sender, "已配对。使用 /ebai start 开工，/ebai sessions 查看会话、改名或传送。")
             return

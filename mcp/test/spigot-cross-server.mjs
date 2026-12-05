@@ -54,7 +54,7 @@ async function createInstance(name) {
     await mkdir(data, { recursive: true });
     await copyFile(eulaFile, join(dir, "eula.txt"));
     await copyFile(worldEdit, join(dir, "plugins/worldedit.jar"));
-    await copyFile("build/libs/EasyBuildAi-0.1.0-SNAPSHOT.jar", join(dir, "plugins/EasyBuildAi.jar"));
+    await copyFile("build/libs/EasyBuildAi-1.0.0.jar", join(dir, "plugins/EasyBuildAi.jar"));
     const state = { name, dir, data, id: randomUUID(), backend: await reservePort(), game: await reservePort(), drop: false, received: [], keys: new Set(), logs: [] };
     const proxy = createServer(async (req, res) => {
         try {
@@ -164,7 +164,10 @@ async function startMcp() {
     };
 }
 async function pair(state, client, tool) {
+    const start = client.inbox.length;
     const code = await message(client, /配对码 ([\w-]{32})/, () => client.bot.chat("/ebai help"));
+    assert(client.inbox.slice(start).some(entry => entry.toString().includes("本服连接地址：" + state.url)),
+        "The help message must show the configured address directly");
     const result = await message(client, /(\/(?:easybuildai|ebai) key confirm [\w-]+)/, () => {
         state.pair = tool("pair", { server: state.url, code });
     });
