@@ -123,3 +123,18 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 - `use_session` 与 `resume_session` 返回结构化工作引用，后续调用必须携带 `work_ref`。各次绑定生成独立引用，存储于本机 `~/.easybuildai/construction/`；MCP 重启后引用仍有效，切换不会改变旧引用的目标。没有目标的写操作会被拒绝。
 - 玩家明确要求保存需求时调用 `set_requirement(work_ref, requirement)`（最多 16000 字符），原文保存在服务端会话，恢复时返回。明确变更才更新；未通过工具保存的聊天文字无法恢复。只读查询与恢复不更新会话活动时间。
 - 网络异常后使用 `retry_request` 和原 `request_id` 重试写操作，勿另建计划代替未知结果的原请求。服务端重启中断的任务先查询，再按需回滚，不自动重跑。
+
+## 复跑 P5 跨服联调
+
+从仓库根目录设置 `JAVA_HOME` 指向 JDK 21，运行 `./gradlew clean check shadowJar`，再运行
+`npm ci --prefix mcp` 和 `npm run build --prefix mcp`。准备使用官方 BuildTools 构建的
+Spigot 1.21.11 服务端 JAR、WorldEdit 7.4.2 Bukkit JAR、已接受 EULA 的文件，并在独立目录安装
+`mineflayer@4.39.0`。传入 Mineflayer 的入口文件：
+
+```sh
+node mcp/test/spigot-cross-server.mjs <Spigot-JAR> <WorldEdit-JAR> <eula.txt> <mineflayer/index.js>
+```
+
+脚本在临时目录启动两套仅监听回环地址的测试服，使用本地测试玩家完成游戏命令和配对操作。
+两套实例各有独立 SQLite、世界和审批配置。脚本通过本地代理丢弃服务端已受理的响应，
+用同一个 MCP 身份验证重启后的重试与续接，退出时停止测试服并输出日志目录。

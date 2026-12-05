@@ -223,13 +223,32 @@ UUID 是会话标识。查询和施工需要已绑定的身份及相应权限。
 
 ## 阶段 5 · 首版跨服联调
 
+**状态：隔离双 Spigot 联调通过。** 两台 Spigot 1.21.11 实例均使用官方 BuildTools 构建
+（Spigot 构建 4598），搭配 JDK 21、WorldEdit 7.4.2 和各自的 SQLite。联调用两个回环地址和
+独立世界，由 Mineflayer 测试玩家执行游戏命令。正式服部署、真人客户端验收以及公网 HTTPS
+部署联调仍未执行。HTTPS 验签回归由 `pairingIntegration` 在两个独立 HTTPS 后端覆盖。
+
+### P5 验证记录
+
+- 2026 年 12 月 6 日，`node mcp/test/spigot-cross-server.mjs` 联调通过。用同一个 MCP 密钥分别
+  配对两台服，在游戏内圈地。B 服拒绝开工时 A 服仍可开工，B 改为允许后能独立施工。
+  两台服相同坐标写入了不同材料，服务端实测方块正确。跨服计划、错误会话和另一配对玩家
+  对原会话的访问被拒绝。撤销 A 服配对后原引用不能写入，B 服仍可查询。
+- 代理在服务端受理执行后丢弃响应。MCP 两次发送用了不同挑战，服务端返回相同任务 ID。
+  MCP 与 A 服重启后，使用原工作引用和请求 ID 重试仍得到同一任务 ID。用同一个请求 ID
+  提交不同执行负载会被拒，任务数保持为一。游戏内恢复提示和 MCP 恢复返回原 UUID、
+  相对范围、需求、计划及任务进度。随后在原会话继续施工并保存提交，两服均保存了 checkpoint。
+- JDK 21 下 `./gradlew clean check shadowJar apiJar`、`./gradlew pairingIntegration` 通过。
+  隔离 PostgreSQL 的 `./gradlew postgresIntegration constructionIntegration` 通过。
+  `npm test --prefix mcp` 四组测试通过。复跑步骤见 [施工说明](construction.zh-CN.md#复跑-p5-跨服联调)。
+
 ### 目标
 
 用同一个 Builder MCP 在两台真实 Spigot 1.21.11 服完成独立施工，并验证异常恢复。
 
 ### 任务
 
-- 配置两套服务器标识及公开地址，用一个客户端公钥分别完成配对、圈地、审批、施工和收尾。
+- 配置两套服务器标识及公开地址，用一个客户端公钥分别完成配对、圈地、审批、施工和保存 checkpoint。
 - 模拟服务器受理后响应丢失、MCP 重启和服务端重启。用新挑战及原请求 ID 重试，记录结果。
 
 ### 验收

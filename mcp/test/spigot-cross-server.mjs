@@ -1,0 +1,289 @@
+// Runs two isolated Spigot servers with a loopback HTTP proxy and test players.
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { createInterface } from "node:readline";
+import { createHash, randomUUID } from "node:crypto";
+import { promisify } from "node:util";
+
+const [spigot, worldEdit, eulaFile, mineflayerModule] = process.argv.slice(2).map(p => resolve(p));
+assert(mineflayerModule && process.env.JAVA_HOME,
+    "Usage: JAVA_HOME=... node mcp/test/spigot-cross-server.mjs SPIGOT WORLDEDIT EULA MINEFLAYER_ENTRY");
+assert.match(await readFile(eulaFile, "utf8"), /^eula=true\s*$/m);
+const { default: mineflayer } = await import(pathToFileURL(mineflayerModule));
+const root = await mkdtemp(join(tmpdir(), "ebai-p5-"));
+console.log("P5 test logs:", root);
+const env = { ...process.env, HOME: root };
+const servers = [];
+const address = port => "http://127.0.0.1:" + port;
+const delay = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, label, timeout = 30000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        const result = await fn();
+        if (result) return result;
+        await delay(100);
+    }
+    throw Error("Timed out: " + label);
+}
+async function listen(server) {
+    await new Promise((ok, fail) => server.once("error", fail).listen(0, "127.0.0.1", ok));
+    return server.address().port;
+}
+async function reservePort() {
+    const socket = createServer();
+    const port = await listen(socket);
+    await new Promise(ok => socket.close(ok));
+    return port;
+}
+async function stop(child, command) {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise(ok => {
+        const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
+        child.once("exit", () => { clearTimeout(timer); ok(); });
+        child.stdin.end(command);
+    });
+}
+async function createInstance(name) {
+    const dir = join(root, name);
+    const data = join(dir, "plugins/EasyBuildAi");
+    await mkdir(data, { recursive: true });
+    await copyFile(eulaFile, join(dir, "eula.txt"));
+    await copyFile(worldEdit, join(dir, "plugins/worldedit.jar"));
+    await copyFile("build/libs/EasyBuildAi-0.1.0-SNAPSHOT.jar", join(dir, "plugins/EasyBuildAi.jar"));
+    const state = { name, dir, data, id: randomUUID(), backend: await reservePort(), game: await reservePort(), drop: false, received: [], keys: new Set(), logs: [] };
+    const proxy = createServer(async (req, res) => {
+        try {
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const body = Buffer.concat(chunks);
+            const upstream = await fetch(address(state.backend) + req.url, {
+                method: req.method, body: req.method === "POST" ? body : undefined,
+            });
+            const response = await upstream.text();
+            const fields = body.toString().split("\n");
+            if (req.url === "/v1/challenge" && upstream.ok) state.keys.add(fields[1]);
+            if (req.url === "/v1/build" && fields.length === 5) {
+                const { action } = JSON.parse(Buffer.from(fields[4], "base64url"));
+                if (action === "execute" && upstream.ok) {
+                    state.received.push({ request: fields[3], nonce: fields[0], ...JSON.parse(response) });
+                    if (state.drop) return res.destroy();
+                }
+            }
+            res.writeHead(upstream.status).end(response);
+        } catch {
+            res.writeHead(502).end();
+        }
+    });
+    state.proxy = proxy;
+    state.url = address(await listen(proxy));
+    servers.push(state);
+    const offline = createHash("md5").update("OfflinePlayer:P5Builder").digest();
+    offline[6] = (offline[6] & 0x0f) | 0x30;
+    offline[8] = (offline[8] & 0x3f) | 0x80;
+    const uuid = offline.toString("hex").replace(/^(........)(....)(....)(....)/, "$1-$2-$3-$4-");
+    await writeFile(join(dir, "ops.json"), JSON.stringify([{ uuid, name: "P5Builder", level: 4 }]));
+    await writeFile(join(dir, "server.properties"), [
+        "server-ip=127.0.0.1", "server-port=" + state.game, "online-mode=false",
+        "level-type=minecraft:flat", "generate-structures=false", "view-distance=3",
+        'generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":3}],"biome":"minecraft:plains"}',
+        "simulation-distance=3", "enforce-secure-profile=false", "spawn-protection=0",
+    ].join("\n"));
+    return state;
+}
+async function start(state, approval) {
+    await writeFile(join(state.data, "config.yml"),
+        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\n`);
+    state.logs = [];
+    state.process = spawn(join(process.env.JAVA_HOME, "bin/java"), [
+        "-Xms256M", "-Xmx768M", "-jar", spigot, "nogui",
+    ], { cwd: state.dir, stdio: ["pipe", "pipe", "pipe"] });
+    for (const stream of [state.process.stdout, state.process.stderr]) {
+        createInterface({ input: stream }).on("line", line => state.logs.push(line));
+    }
+    await until(() => {
+        assert.equal(state.process.exitCode, null, state.logs.slice(-30).join("\n"));
+        return state.logs.some(line => line.includes("Done ("));
+    }, state.name + " startup", 120000);
+    assert(state.logs.some(line => line.includes("EasyBuildAi 已启用")), state.logs.slice(-35).join("\n"));
+    console.log(state.name + " ready with approval " + approval);
+}
+async function connect(state, username = "P5Builder") {
+    const bot = mineflayer.createBot({ host: "127.0.0.1", port: state.game, username, version: "1.21.11", auth: "offline", hideErrors: true });
+    const inbox = [];
+    bot.on("message", message => inbox.push(message));
+    await new Promise((ok, fail) => {
+        const timer = setTimeout(() => fail(Error("Minecraft login timed out")), 30000);
+        bot.once("spawn", () => { clearTimeout(timer); ok(); });
+        bot.once("error", err => { clearTimeout(timer); fail(err); });
+    });
+    state.bot = bot;
+    return { bot, inbox };
+}
+function findString(node, regex) {
+    if (typeof node === "string") return node.match(regex)?.[1];
+    if (node && typeof node === "object") {
+        for (const value of Object.values(node)) {
+            const match = findString(value, regex);
+            if (match) return match;
+        }
+    }
+}
+async function message(client, regex, action) {
+    const start = client.inbox.length;
+    action();
+    return until(() => client.inbox.slice(start).map(m => findString(m.json, regex) ?? findString(m.toString(), regex)).find(Boolean), regex.toString());
+}
+let mcp;
+async function startMcp() {
+    const child = spawn(process.execPath, ["mcp/dist/index.js"], { env, stdio: ["pipe", "pipe", "inherit"] });
+    mcp = child;
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    let id = 0;
+    async function rpc(method, params) {
+        child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) + "\n");
+        const { value } = await new Promise((ok, fail) => {
+            const timer = setTimeout(() => fail(Error("MCP timed out: " + method)), 80000);
+            lines.next().then(ok, fail).finally(() => clearTimeout(timer));
+        });
+        const response = JSON.parse(value);
+        assert.equal(response.id, id);
+        assert(!response.error, JSON.stringify(response.error));
+        return response.result;
+    }
+    await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "p5-test", version: "1" } });
+    child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+    return async (name, args, expectError = false) => {
+        const result = await rpc("tools/call", { name, arguments: args });
+        assert.equal(Boolean(result.isError), expectError, JSON.stringify(result));
+        return expectError ? result.content[0].text : result.structuredContent ?? JSON.parse(result.content[0].text);
+    };
+}
+async function pair(state, client, tool) {
+    const code = await message(client, /配对码 ([\w-]{32})/, () => client.bot.chat("/ebai help"));
+    const result = await message(client, /(\/(?:easybuildai|ebai) key confirm [\w-]+)/, () => {
+        state.pair = tool("pair", { server: state.url, code });
+    });
+    assert.equal((await state.pair).status, "pending");
+    await message(client, /(配对成功)/, () => client.bot.chat(result));
+}
+async function select(client) {
+    await message(client, /(First position set|worldedit\.selection\.cuboid\.explain\.primary)/i, () => client.bot.chat("//pos1 0,80,0"));
+    await message(client, /(Second position set|worldedit\.selection\.cuboid\.explain\.secondary)/i, () => client.bot.chat("//pos2 7,82,7"));
+}
+const uuidPattern = "[a-f0-9-]{36}";
+async function openSession(client) {
+    await select(client);
+    return message(client, new RegExp("施工会话 (" + uuidPattern + ")"), () => client.bot.chat("/ebai start"));
+}
+const blocks = state => ({ version: 1, blocks: [{ x: 0, y: 0, z: 0, state }, { x: 1, y: 0, z: 0, state }] });
+async function completed(tool, work_ref, id) {
+    return until(async () => {
+        const state = (await tool("status", { work_ref })).tasks.find(t => t.id === id);
+        assert(!["FAILED", "INTERRUPTED"].includes(state?.state), JSON.stringify(state));
+        return state?.state === "COMPLETED" && state;
+    }, "completion", 12000);
+}
+async function checkBlock(state, material) {
+    const start = state.logs.length;
+    state.process.stdin.write("execute if block 0 80 0 minecraft:" + material + "\n");
+    await until(() => state.logs.slice(start).find(line => line.includes("Test passed")), state.name + " world block");
+}
+
+try {
+    const [a, b] = [await createInstance("a"), await createInstance("b")];
+    await start(a, "allow");
+    await start(b, "deny");
+    let tool = await startMcp();
+    let one = await connect(a);
+    let two = await connect(b);
+    await pair(a, one, tool);
+    await pair(b, two, tool);
+    const first = await openSession(one);
+    await select(two);
+    await message(two, /(测试审批器拒绝)/, () => two.bot.chat("/ebai start"));
+    assert.deepEqual((await tool("list_sessions", { server: b.url })).sessions, []);
+    await stop(b.process, "stop\n");
+    await start(b, "allow");
+    two = await connect(b);
+    const second = await openSession(two);
+    assert.notEqual(first, second);
+    await tool("use_session", { server: b.url, uuid: first }, true);
+    const { work_ref: refA } = await tool("use_session", { server: a.url, uuid: first });
+    const { work_ref: refB } = await tool("use_session", { server: b.url, uuid: second });
+    assert.equal(a.keys.size, 1);
+    assert.deepEqual(a.keys, b.keys);
+    await tool("set_requirement", { work_ref: refA, requirement: "P5 原始施工需求" });
+    const planA = await tool("plan", { work_ref: refA, plan: blocks("minecraft:stone") });
+    const planB = await tool("plan", { work_ref: refB, plan: blocks("minecraft:gold_block") });
+    await tool("execute", { work_ref: refB, plan_id: planA.plan_id }, true);
+    const doneB = await tool("execute", { work_ref: refB, plan_id: planB.plan_id });
+    assert.equal((await completed(tool, refB, doneB.task_id)).cursor, 2);
+    await checkBlock(b, "gold_block");
+
+    a.drop = true;
+    const error = await tool("execute", { work_ref: refA, plan_id: planA.plan_id }, true);
+    const original = a.received.at(-1);
+    assert(error.includes(original.request));
+    assert.equal(a.received.length, 2);
+    assert.equal(a.received[0].task_id, original.task_id);
+    assert.notEqual(a.received[0].nonce, original.nonce);
+    await completed(tool, refA, original.task_id);
+    await checkBlock(a, "stone");
+    await stop(mcp);
+    await stop(a.process, "stop\n");
+    a.drop = false;
+    await start(a, "allow");
+    one = await connect(a);
+    await message(one, new RegExp("施工会话 (" + first + ")"), () => one.bot.chat("/ebai resume " + first));
+    tool = await startMcp();
+    const retry = await tool("retry_request", { work_ref: refA, request_id: original.request });
+    assert.equal(retry.task_id, original.task_id);
+    assert.notEqual(a.received.at(-1).nonce, original.nonce);
+    const recovered = await tool("resume_session", { server: a.url, uuid: first });
+    assert.equal(recovered.tasks.length, 1);
+    assert.equal(recovered.tasks[0].id, original.task_id);
+    assert.equal(recovered.tasks[0].state, "COMPLETED");
+    assert.equal(recovered.plans[0].id, planA.plan_id);
+    assert.equal(recovered.session.requirement, "P5 原始施工需求");
+    assert.deepEqual(recovered.relative_bounds, { min: [0, 0, 0], max: [7, 2, 7] });
+    const changedPlan = await tool("plan", { work_ref: recovered.work_ref, plan: blocks("minecraft:emerald_block") });
+    const snippet = `import {operation} from "./mcp/dist/construction.js";
+        try { await operation(${JSON.stringify(refA)}, {action:"execute", plan_id:${JSON.stringify(changedPlan.plan_id)}}, ${JSON.stringify(original.request)}); }
+        catch (error) { console.log(error.message); }`;
+    const changed = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", snippet], { env });
+    assert.match(changed.stdout, /请求 ID 已用于不同负载/);
+    assert.equal((await tool("status", { work_ref: refA })).tasks.length, 1);
+    const continued = await tool("execute", { work_ref: recovered.work_ref, plan_id: changedPlan.plan_id });
+    await completed(tool, recovered.work_ref, continued.task_id);
+    await checkBlock(a, "emerald_block");
+    await checkBlock(b, "gold_block");
+    await tool("commit", { work_ref: recovered.work_ref, message: "P5 A" });
+    await tool("commit", { work_ref: refB, message: "P5 B" });
+
+    await message(one, /(已撤销 EasyBuildAi 配对)/, () => one.bot.chat("/ebai key revoke"));
+    await tool("plan", { work_ref: refA, plan: blocks("minecraft:dirt") }, true);
+    await checkBlock(a, "emerald_block");
+    const other = await connect(a, "P5Other");
+    await pair(a, other, tool);
+    assert.deepEqual((await tool("list_sessions", { server: a.url })).sessions, []);
+    await tool("use_session", { server: a.url, uuid: first }, true);
+    await tool("resume_session", { server: a.url, uuid: first }, true);
+    one.bot.quit();
+    assert.equal((await tool("status", { work_ref: refB })).tasks.length, 1);
+    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload and revocation.");
+} finally {
+    await stop(mcp);
+    for (const state of servers) {
+        state.bot?.quit();
+        await stop(state.process, "stop\n");
+        state.proxy.closeAllConnections();
+        state.proxy.close();
+        await writeFile(join(state.dir, "p5-console.log"), state.logs.join("\n"));
+    }
+    await rm(join(root, ".easybuildai"), { recursive: true, force: true });
+}
