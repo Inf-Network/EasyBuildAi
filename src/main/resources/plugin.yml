@@ -37,9 +37,6 @@ permissions:
   easybuildai.command.build:
     description: 通过 MCP 提交和执行施工计划
     default: true
-  easybuildai.command.finish:
-    description: 结束自己的施工会话
-    default: true
   easybuildai.command.commit:
     description: 保存建筑提交
     default: true

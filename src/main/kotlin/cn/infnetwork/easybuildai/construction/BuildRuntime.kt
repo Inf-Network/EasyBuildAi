@@ -70,7 +70,6 @@ internal class BuildRuntime(
     }
     private fun permissionFor(action: String) = when (action) {
         "session", "status", "history" -> "easybuildai.command.status"
-        "finish" -> "easybuildai.command.finish"
         "commit" -> "easybuildai.command.commit"
         "restore", "rollback" -> "easybuildai.command.restore"
         else -> "easybuildai.command.build"
@@ -126,8 +125,7 @@ internal class BuildRuntime(
         val credential = expectedBinding ?: requireNotNull(pairing?.binding(actor)) { "配对已撤销" }
         val input = BuildDatabase.json.fromJson(raw, JsonObject::class.java)
         val action = input.get("action")?.asString ?: error("缺少 action")
-        require(action in setOf("session", "status", "plan", "execute", "finish", "commit", "history", "restore", "rollback")) { "未知操作" }
-        require(action != "finish" || expectedBinding == null) { "请在游戏内使用 /ebai finish 结束会话" }
+        require(action in setOf("session", "status", "plan", "execute", "commit", "history", "restore", "rollback")) { "未知操作" }
         val fields = when (action) {
             "plan" -> setOf("action", "plan")
             "execute" -> setOf("action", "plan_id")
@@ -160,7 +158,6 @@ internal class BuildRuntime(
                         })) }
                         "plan" -> operations.plan(requireNotNull(plan))
                         "execute" -> operations.execute(session, actor, UUID.fromString(input.get("plan_id").asString))
-                        "finish" -> operations.finish(session)
                         "commit" -> operations.commit(session, actor, input.get("message")?.asString.orEmpty())
                         "restore" -> operations.restore(session, actor, UUID.fromString(input.get("commit_id").asString))
                         "rollback" -> operations.rollback(session, actor, UUID.fromString(input.get("task_id").asString))

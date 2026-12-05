@@ -39,7 +39,6 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | `/easybuildai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai name <uuid> <名称>` | 设置或修改名称，支持空格 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai tp <uuid>` | 安全传送到自己的建筑 | `easybuildai.command.teleport` | 所有人 |
-| `/easybuildai finish [uuid]` | 收尾并释放区域 | `easybuildai.command.finish` | 所有人 |
 | `/easybuildai commit <uuid> [说明]` | 保存建筑提交 | `easybuildai.command.commit` | 所有人 |
 | `/easybuildai history <uuid>` | 查看提交历史 | `easybuildai.command.status` | 所有人 |
 | `/easybuildai restore <uuid> <提交ID>` | 回溯到建筑提交 | `easybuildai.command.restore` | 所有人 |
@@ -138,7 +137,7 @@ ServicesManager 注册，不应在正式服启用。多服务顺序和拒绝后�
 `npm ci --prefix mcp && npm run build --prefix mcp` 后重启 MCP 进程加载新增工具。
 
 默认通过 recipe 生成相对坐标计划并在游戏内分批施工，不生成 NBT；只有明确要求文件时才导出。
-施工前重新审批并预检整单，写入前持久记录原状态和拟写入状态。游戏内 `/ebai finish` 在批次边界停止；
+施工前重新审批并预检整单，写入前持久记录原状态和拟写入状态。
 中断任务可查询和回滚，提交历史支持 checkpoint 回溯，保留后续人工修改并报告冲突。
 存在未确认的崩溃批次时，先回滚对应任务再保存 checkpoint，避免把未确认的方块记作完成。
 历史默认无限期保留，只有管理员明确配置正整数天数才自动清理。

@@ -93,14 +93,6 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
         }
         MessageTone.ERROR.send(player, "建筑附近没有安全落点，未传送。")
     }
-    @CommandHandler(path = "/easybuildai finish <uuid>", description = "收尾施工并释放区域", permission = "easybuildai.command.finish", allowConsole = false)
-    fun finish(player: Player, uuid: SessionRef) = call(player, uuid, "finish")
-    @CommandHandler(path = "/easybuildai finish", description = "结束自己唯一的活跃会话", permission = "easybuildai.command.finish", allowConsole = false)
-    fun finishOnly(player: Player) {
-        val active = store.all().filter { it.player == player.uniqueId && it.state != "CLOSED" }
-        if (active.size != 1) return MessageTone.ERROR.send(player, "请用 /ebai sessions 查看并指定会话 UUID。")
-        finish(player, SessionRef(active.single().id))
-    }
     @CommandHandler(path = "/easybuildai commit <uuid>", description = "保存建筑提交", permission = "easybuildai.command.commit", allowConsole = false)
     fun commit(player: Player, uuid: SessionRef) = call(player, uuid, "commit")
     @CommandHandler(path = "/easybuildai commit <uuid> <message>", description = "保存带说明的建筑提交", permission = "easybuildai.command.commit", allowConsole = false)
@@ -161,9 +153,6 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
                         MessageAction.copy("复制任务 ID", result.get("task_id").asString))
                     result.has("commit_id") -> MessageTone.SUCCESS.send(player, "已保存建筑提交。",
                         MessageAction.copy("复制提交 ID", result.get("commit_id").asString))
-                    result.has("state") && result.get("state").asString == "CLOSED" ->
-                        MessageTone.SUCCESS.send(player, "会话已结束，区域已释放。")
-                    result.has("state") -> MessageTone.WARNING.send(player, "会话正在收尾。\n当前批次完成后停止。")
                     else -> MessageTone.SUCCESS.send(player, "操作已完成。")
                 }
             }

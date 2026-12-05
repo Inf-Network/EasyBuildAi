@@ -13,7 +13,6 @@
 | `/ebai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name`（所有人） |
 | `/ebai name <uuid> <名称>` | 起名或改名，可包含空格，1–48 字符；名称随会话持久化 | `easybuildai.command.name`（所有人） |
 | `/ebai tp <uuid>` | 传送到自己的建筑附近；无安全落点或世界未加载时拒绝，不修改世界 | `easybuildai.command.teleport`（所有人） |
-| `/ebai finish [uuid]` | 收尾，当前批次后停止，保留已放置方块并释放区域；省略 UUID 仅用于本人唯一未结束会话 | `easybuildai.command.finish`（所有人） |
 | `/ebai commit <uuid> [说明]` | 无运行或排队任务时保存 checkpoint，返回提交 ID | `easybuildai.command.commit`（所有人） |
 | `/ebai history <uuid>` | 查看最近 20 个提交和回溯按钮；MCP history 可读全部提交 | `easybuildai.command.status`（所有人） |
 | `/ebai preview <uuid> <提交ID>` | 仅向本人显示已加载的回溯变更；不改动世界，不创建任务 | `easybuildai.command.restore`（所有人） |
@@ -42,7 +41,7 @@ UUID 参数支持 CommandSystem 的 Tab 补全；会话补全按可访问性过�
 3. 默认调用 `plan_recipe({work_ref, recipe})`，也可调用 `plan({work_ref, plan})` 直接提交方块数据。
 4. 调用 `execute({work_ref, plan_id})` 入队，然后轮询 `status({work_ref})`。
 5. 可用 `commit({work_ref, message})` 保存建筑提交，或用 `history` / `restore({work_ref, commit_id})` 回溯。
-6. 建造完成后由玩家在游戏内运行 `/ebai finish [uuid]`；MCP 不提供结束会话工具。回滚单次任务用 `rollback({work_ref, task_id})`。
+6. 建造完成后向玩家报告结果。回滚单次任务用 `rollback({work_ref, task_id})`。
 
 直接计划格式：
 
@@ -108,11 +107,10 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 须先回滚对应任务，再保存 checkpoint 或回溯到其他提交。回溯旧提交也能撤销后续新增的位置。
 已结束会话仍可按权限回溯，任务期间临时占区，普通施工不会重新开放。
 
-游戏内 `/ebai finish` 对施工和回溯任务均有效：拒绝新计划和普通执行，取消排队任务，当前批次结束后停止。
-重复调用返回同一会话的收尾状态。
+游戏命令和 MCP 均不提供手动收尾入口。会话可由配置的保留期清理，或由管理员确认删除。
 
 历史默认无限期保留。`retention-days` 缺省、留空或 0 均关闭自动清理；正整数才启用，
-清理超过对应天数无写入活动且没有任务的会话。开工、实际施工、提交、回溯和收尾更新活动时间，
+清理超过对应天数无写入活动且没有任务的会话。开工、实际施工、提交和回溯更新活动时间，
 轮询、查询和改名不续期。启用清理后首次检查约 1 分钟，随后约每小时检查。
 手动删除或自动清理时，会话、计划、任务、提交及去重记录同事务删除，记录 UUID、来源和时间供审计；
 原提交不能再回溯，世界方块保持现状。

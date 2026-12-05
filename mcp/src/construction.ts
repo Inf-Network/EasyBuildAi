@@ -81,7 +81,7 @@ export async function useSession(server: string, session: string) {
     return {
         work_ref,
         ...snapshot,
-        next: "Carry work_ref on all subsequent calls. Generate plan, execute, and poll status. Only the player can finish in Minecraft with /ebai finish.",
+        next: "Carry work_ref on all subsequent calls. Generate plan, execute, and poll status.",
     };
 }
 async function send(work: Work, request: string, raw: string) {

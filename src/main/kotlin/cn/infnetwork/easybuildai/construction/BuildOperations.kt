@@ -109,7 +109,7 @@ internal class BuildOperations(val store: SessionStore) {
             changes.values.map { it.block.copy(state = it.before) }, changes.mapValues { it.value.after }, source = source.id))
     }
     fun delete(id: UUID, source: String) {
-        require(!store.busy(id)) { "会话仍有任务，请先 finish 并等待任务停止" }
+        require(!store.busy(id)) { "会话仍有任务，请等待任务结束后再删除" }
         db.deleteSession(id, source)
     }
     fun clean(retentionDays: Long, now: Long = System.currentTimeMillis()): List<UUID> = db.transaction {
