@@ -97,7 +97,7 @@ async function createInstance(name) {
 }
 async function start(state, approval) {
     await writeFile(join(state.data, "config.yml"),
-        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\n`);
+        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  max-column-samples: 16\n  interval-millis: 2000\n  chunks-per-tick: 1\n`);
     state.logs = [];
     state.process = spawn(join(process.env.JAVA_HOME, "bin/java"), [
         "-Xms256M", "-Xmx768M", "-jar", spigot, "nogui",
@@ -230,6 +230,37 @@ try {
     const doneB = await tool("execute", { work_ref: refB, plan_id: planB.plan_id });
     assert.equal((await completed(tool, refB, doneB.task_id)).cursor, 2);
     await checkBlock(b, "gold_block");
+    const bounds = { work_ref: refB, min_x: 0, min_y: 0, min_z: 0, max_x: 0, max_y: 2, max_z: 1, step: 1 };
+    const beforeRead = await tool("status", { work_ref: refB });
+    const overview = await tool("read_heightmap", bounds);
+    assert.deepEqual(overview.samples, [
+        { x: 0, y: 0, z: 0, state: "minecraft:gold_block" },
+        { x: 0, y: null, z: 1, state: null },
+    ]);
+    assert.match(await tool("read_blocks", bounds, true), /读取过于频繁.*\d+ms/);
+    assert.match(await tool("read_blocks", { ...bounds, max_x: 8 }, true), /读取范围超出施工范围/);
+    assert.match(await tool("read_blocks", { ...bounds, max_x: 7, max_z: 7 }, true), /读取范围过大/);
+    assert.match(await tool("read_blocks", { ...bounds, max_x: 1 }, true), /读取采样数量过大.*需要 12，上限 8/);
+    await delay(2000);
+    const exact = await tool("read_blocks", { ...bounds, max_z: 0 });
+    assert.deepEqual(exact.samples.map(({ y, state }) => [y, state]), [
+        [0, "minecraft:gold_block"], [1, "minecraft:air"], [2, "minecraft:air"],
+    ]);
+    await delay(2000);
+    const columns = await tool("read_blocks", { ...bounds, max_x: 1, format: "columns" });
+    assert.equal(columns.format, "columns");
+    assert.equal(columns.min_y, 0);
+    assert.equal(columns.max_y, 2);
+    assert.deepEqual(columns.columns, [
+        { x: 0, z: 0, runs: [[1, "minecraft:gold_block"], [2, "minecraft:air"]] },
+        { x: 0, z: 1, runs: [[3, "minecraft:air"]] },
+        { x: 1, z: 0, runs: [[1, "minecraft:gold_block"], [2, "minecraft:air"]] },
+        { x: 1, z: 1, runs: [[3, "minecraft:air"]] },
+    ]);
+    const afterRead = await tool("status", { work_ref: refB });
+    assert.equal(afterRead.session.activity, beforeRead.session.activity);
+    assert.deepEqual(afterRead.tasks, beforeRead.tasks);
+
 
     a.drop = true;
     const error = await tool("execute", { work_ref: refA, plan_id: planA.plan_id }, true);
@@ -268,8 +299,33 @@ try {
     await completed(tool, recovered.work_ref, continued.task_id);
     await checkBlock(a, "emerald_block");
     await checkBlock(b, "gold_block");
+
     await tool("commit", { work_ref: recovered.work_ref, message: "P5 A" });
-    await tool("commit", { work_ref: refB, message: "P5 B" });
+    const checkpointB = await tool("commit", { work_ref: refB, message: "P5 B" });
+    async function statusAction(client, id, state, command) {
+        const start = client.inbox.length;
+        await message(client, state, () => client.bot.chat("/ebai status " + id));
+        const action = client.inbox.slice(start).map(entry =>
+            findString(entry.json, new RegExp("(/ebai " + command + " " + id + ")"))).find(Boolean);
+        assert.equal(action, "/ebai " + command + " " + id);
+        return action;
+    }
+    const finishB = await statusAction(two, second, /(状态：活跃)/, "finish");
+    await message(two, /(施工已结束，选区已释放)/, () => two.bot.chat(finishB));
+    assert.equal((await tool("status", { work_ref: refB })).session.state, "CLOSED");
+    await tool("resume_session", { server: b.url, uuid: second }, true);
+    const reopenB = await statusAction(two, second, /(状态：已结束)/, "reopen");
+    const overlap = await message(two, new RegExp("施工会话 (" + uuidPattern + ")"), () => two.bot.chat("/ebai start"));
+    await message(two, /(原选区与其他活动施工会话重叠)/, () => two.bot.chat(reopenB));
+    await message(two, /(施工已结束，选区已释放)/, () => two.bot.chat("/ebai finish " + overlap));
+    await message(two, /(已重新开启原施工会话)/, () => two.bot.chat(reopenB));
+    assert.equal((await tool("status", { work_ref: refB })).session.state, "ACTIVE");
+    assert.equal((await tool("history", { work_ref: refB })).commits[0].id, checkpointB.commit_id);
+    await checkBlock(b, "gold_block");
+
+    await message(two, /(将永久删除会话)/, () => two.bot.chat("/ebai admin session delete " + overlap));
+    await message(two, /(已永久删除会话及历史)/, () => two.bot.chat("/ebai admin session delete " + overlap + " confirm"));
+    await message(two, /(找不到施工会话)/, () => two.bot.chat("/ebai reopen " + overlap));
 
     await message(one, /(已撤销 EasyBuildAi 配对)/, () => one.bot.chat("/ebai key revoke"));
     await tool("plan", { work_ref: refA, plan: blocks("minecraft:dirt") }, true);
@@ -281,7 +337,18 @@ try {
     await tool("resume_session", { server: a.url, uuid: first }, true);
     one.bot.quit();
     assert.equal((await tool("status", { work_ref: refB })).tasks.length, 1);
-    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload and revocation.");
+    const terrainStart = b.logs.length;
+    b.process.stdin.write("setblock 15 80 0 minecraft:oak_log[axis=x]\nsetblock 16 80 0 minecraft:red_wool\n");
+    await until(() => b.logs.slice(terrainStart).filter(line => line.includes("Changed the block")).length === 2, "placed blocks on chunk boundary");
+    await message(two, /(First position set|worldedit\.selection\.cuboid\.explain\.primary)/i, () => two.bot.chat("//pos1 15,80,0"));
+    await message(two, /(Second position set|worldedit\.selection\.cuboid\.explain\.secondary)/i, () => two.bot.chat("//pos2 16,82,0"));
+    const acrossChunks = await message(two, new RegExp("施工会话 (" + uuidPattern + ")"), () => two.bot.chat("/ebai start"));
+    const acrossWork = await tool("use_session", { server: b.url, uuid: acrossChunks });
+    const acrossRead = await tool("read_blocks", {
+        work_ref: acrossWork.work_ref, min_x: 0, min_y: 0, min_z: 0, max_x: 1, max_y: 0, max_z: 0, step: 1,
+    });
+    assert.deepEqual(acrossRead.samples.map(sample => sample.state), ["minecraft:oak_log[axis=x]", "minecraft:red_wool"]);
+    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen, admin purge, and async snapshots across two chunks.");
 } finally {
     await stop(mcp);
     for (const state of servers) {

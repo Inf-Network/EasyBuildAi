@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { binding, digest, identity } from "./identity.js";
 
+export const worldReadGuidance =
+    'For terrain height, slopes, and foundations, call read_heightmap first. ' +
+    'When exact states across layers of an existing structure are needed, call read_blocks with format: "columns".';
+
 const root = join(homedir(), ".easybuildai", "construction");
 export type Work = {
     server: string;
@@ -93,7 +97,7 @@ export async function useSession(server: string, session: string, resume = false
     return {
         work_ref,
         ...snapshot,
-        next: "Carry work_ref on all subsequent calls. Check existing plans and task progress before submitting or executing; never repeat existing work.",
+        next: "Carry work_ref on all subsequent calls. Check existing plans and task progress before submitting or executing; never repeat existing work. " + worldReadGuidance,
     };
 }
 async function send(work: Work, request: string, raw: string) {
@@ -138,7 +142,7 @@ export async function operation(
             "Plan exceeds 3 MB payload limit; split it into smaller plans",
         );
     const action = (payload as { action?: string }).action;
-    if (action === "status" || action === "session" || action === "history")
+    if (action === "status" || action === "session" || action === "history" || action === "read_heightmap" || action === "read_blocks")
         return { request_id, ...(await send(work, request_id, raw)) };
     // Persist writes before transmission; retries never change target or payload.
     await save(join(root, request_id + ".request"), { work_ref, work, raw });

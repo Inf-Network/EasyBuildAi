@@ -140,8 +140,11 @@ internal class BuildEngine(
         ((s.region.minX() + b.x) shr 4) to ((s.region.minZ() + b.z) shr 4)
 
     private fun persist(value: BuildTask, done: () -> Unit = {}) {
-        pending = CompletableFuture.runAsync({
+        pending = CompletableFuture.supplyAsync({
             store.db.transaction {
+                val stored = store.db.get("task", value.id, BuildTask::class.java)
+                // Finish can stop a queued task while its asynchronous approval is in flight.
+                if (stored == null || stored.state == "STOPPED") return@transaction false
                 if (value.pending.isNotEmpty()) {
                     val baseline = store.db.get("base", value.session, ManagedBaseline::class.java)?.states.orEmpty().toMutableMap()
                     value.pending.forEach { baseline.putIfAbsent(it.block.key(), it.before) }
@@ -152,15 +155,23 @@ internal class BuildEngine(
                         store.db.put("task", id, it.session, it.copy(pending = emptyList()))
                     }
                 }
-                val marked = store.db.get("task", value.id, BuildTask::class.java)?.stopRequested == true
-                store.db.put("task", value.id, value.session, value.copy(stopRequested = value.stopRequested || marked))
+                store.db.put("task", value.id, value.session, value.copy(stopRequested = value.stopRequested || stored.stopRequested))
                 store.find(value.session)?.let {
                     val state = if (it.state == "FINISHING" && !store.busy(it.id)) "CLOSED" else it.state
                     store.save(it.copy(state = state, activity = System.currentTimeMillis()))
                 }
+                true
             }
-        }, io)
-        afterIo = { task = value; done() }
+        }, io).also { saved ->
+            afterIo = {
+                if (saved.join()) { task = value; done() }
+                else {
+                    prepared = null
+                    world.release()
+                    task = null
+                }
+            }
+        }
     }
     private fun complete(value: BuildTask) {
         world.release()

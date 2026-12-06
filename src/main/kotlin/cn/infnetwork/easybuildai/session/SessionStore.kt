@@ -47,6 +47,8 @@ internal class SessionStore(path: Path, val db: BuildDatabase = BuildDatabase(pa
                     }
                     db.markImported()
                 }
+                // Sessions written by the interim trash implementation use the same lifecycle as finish.
+                all().filter { it.state == "DELETED" }.forEach { save(it.copy(state = "CLOSED")) }
             }
         } catch (failure: Throwable) { db.close(); throw failure }
     }

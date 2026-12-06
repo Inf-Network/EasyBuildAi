@@ -14,6 +14,7 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import java.util.UUID
 import cn.infnetwork.easybuildai.command.SessionRef
+import cn.infnetwork.easybuildai.command.lifecycleActions
 import cn.infnetwork.easybuildai.construction.BuildOperations
 
 internal class SessionCommands(
@@ -99,7 +100,7 @@ internal class SessionCommands(
             "FINISHING" -> "收尾中" to MessageTone.WARNING
             else -> "已结束" to MessageTone.DETAIL
         }
-        tone.send(player, "状态：$state")
+        tone.send(player, "状态：$state", *lifecycleActions(player, session))
         MessageTone.DETAIL.send(player, "世界：${session.world}")
         MessageTone.DETAIL.send(player, "起点：${r.minX()}, ${r.minY()}, ${r.minZ()}\n终点：${r.maxX()}, ${r.maxY()}, ${r.maxZ()}")
         MessageTone.DETAIL.send(player, "尺寸：${r.width()} × ${r.height()} × ${r.length()}")

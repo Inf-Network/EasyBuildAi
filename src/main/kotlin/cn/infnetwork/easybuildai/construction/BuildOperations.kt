@@ -71,14 +71,25 @@ internal class BuildOperations(val store: SessionStore) {
         tasks(session.id).firstOrNull { it.plan == planId }?.let { return result("task_id", it.id.toString()) }
         return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, plan.id, "BUILD", plan.blocks))
     }
-    fun finish(session: BuildSession): JsonObject {
-        tasks(session.id).filter { it.busy() }.forEach {
-            db.put("task", it.id, session.id, it.copy(state = if (it.state == "QUEUED") "STOPPED" else it.state, stopRequested = true))
+    fun finish(actor: UUID, id: UUID): String = db.transaction {
+        val session = access(actor, id)
+        if (session.state != "ACTIVE") return@transaction session.state
+        tasks(id).filter { it.busy() }.forEach {
+            db.put("task", it.id, id, it.copy(state = if (it.state == "QUEUED") "STOPPED" else it.state, stopRequested = true))
         }
-        val state = if (store.busy(session.id)) "FINISHING" else "CLOSED"
+        val state = if (store.busy(id)) "FINISHING" else "CLOSED"
         store.save(session.copy(state = state, activity = System.currentTimeMillis()))
-        return result("state", state)
+        state
     }
+
+    fun reopen(approved: BuildSession): BuildSession = db.transaction {
+        val current = access(approved.player, approved.id)
+        require(current.state == "CLOSED" && !store.busy(current.id)) { "只能重新开启已结束且无任务的会话" }
+        require(current == approved) { "会话在审批期间发生变化，请重试" }
+        require(!store.conflicts(current.world, current.region, current.id)) { "原选区与其他活动施工会话重叠" }
+        current.copy(state = "ACTIVE", activity = System.currentTimeMillis()).also(store::save)
+    }
+
     fun commit(session: BuildSession, actor: UUID, message: String): JsonObject {
         require(!store.busy(session.id)) { "会话仍有施工或回溯任务" }
         require(message.length <= 256) { "提交说明最多 256 字符" }
@@ -137,13 +148,25 @@ internal class BuildOperations(val store: SessionStore) {
         require(!store.busy(id)) { "会话仍有任务，请等待任务结束后再删除" }
         db.deleteSession(id, source)
     }
+    fun finishInactive(idleDays: Long, now: Long = System.currentTimeMillis()): List<UUID> = db.transaction {
+        if (idleDays <= 0) return@transaction emptyList()
+        require(idleDays <= 365000) { "自动结束天数过大" }
+        val expired = idleSessions("ACTIVE", idleDays, now)
+        expired.forEach { store.save(it.copy(state = "CLOSED", activity = now)) }
+        expired.map { it.id }
+    }
+
     fun clean(retentionDays: Long, now: Long = System.currentTimeMillis()): List<UUID> = db.transaction {
         if (retentionDays <= 0) return@transaction emptyList()
         require(retentionDays <= 365000) { "保留天数过大" }
-        val expired = store.all().filter { now - it.activity > retentionDays * 86400000L && !store.busy(it.id) }
+        val expired = idleSessions("CLOSED", retentionDays, now)
         expired.forEach { delete(it.id, "retention") }
         expired.map { it.id }
     }
+    private fun idleSessions(state: String, days: Long, now: Long) = store.all().filter {
+        it.state == state && now - it.activity >= days * 86400000L && !store.busy(it.id)
+    }
+
     private fun enqueue(task: BuildTask): JsonObject {
         db.put("task", task.id, task.session, task)
         touch(task.session)

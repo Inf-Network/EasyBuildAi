@@ -58,7 +58,7 @@ class BuildFlowTest {
             ops.execute(session, actor, p.id)
             engine(s, world).use { e ->
                 while (world.writes == 0) e.tick()
-                ops.finish(assertNotNull(s.find(session.id)))
+                ops.finish(actor, session.id)
                 drain(e, s)
             }
             assertEquals(1, world.writes)
@@ -66,7 +66,31 @@ class BuildFlowTest {
             assertEquals("CLOSED", s.find(session.id)?.state)
             assertFalse(s.conflicts(session.world, session.region))
             assertFailsWith<IllegalArgumentException> { ops.plan(p) }
-            assertEquals("CLOSED", ops.finish(assertNotNull(s.find(session.id))).get("state").asString)
+            assertEquals("CLOSED", ops.finish(actor, session.id))
+        }
+    }
+    @Test fun `late approval cannot restart a stopped task after reopen`() {
+        store().use { s ->
+            val session = session(s)
+            val ops = BuildOperations(s)
+            val world = FakeWorld()
+            val approval = CompletableFuture<Unit>()
+            val p = plan(s, session, Voxel(0, 0, 0, "minecraft:stone"))
+            ops.execute(session, actor, p.id)
+            BuildEngine(s, world, Executor { it.run() }, { _, _ -> approval }, 1, 100000000).use { e ->
+                e.tick()
+                assertFailsWith<IllegalArgumentException> { ops.finish(UUID.randomUUID(), session.id) }
+                assertEquals("CLOSED", ops.finish(actor, session.id))
+                val closed = assertNotNull(s.find(session.id))
+                val occupant = assertNotNull(s.create(actor, session.server, session.world, session.region))
+                assertFailsWith<IllegalArgumentException> { ops.reopen(closed) }
+                ops.finish(actor, occupant.id)
+                assertEquals("ACTIVE", ops.reopen(closed).state)
+                approval.complete(Unit)
+                drain(e, s)
+                assertEquals("STOPPED", ops.tasks(session.id).single().state)
+                assertEquals(0, world.writes)
+            }
         }
     }
     @Test fun `durable request receipt and plan acceptance prevent duplicate enqueue across restart`() {
@@ -137,7 +161,7 @@ class BuildFlowTest {
                     ops.commit(session, actor, "second")
                 }.get("commit_id").asString)
             }
-            ops.finish(session)
+            ops.finish(actor, session.id)
         }
         store().use { s ->
             val ops = BuildOperations(s); val session = assertNotNull(s.find(sessionId))
@@ -189,14 +213,25 @@ class BuildFlowTest {
             }
         }
     }
-    @Test fun `cleanup disabled by zero and removes session and all data atomically when expired`() {
+    @Test fun `idle cleanup closes first then retains history for a full retention period`() {
+        val day = 86400000L
         store().use { s ->
             val session = session(s); val ops = BuildOperations(s)
             ops.commit(session, actor, "checkpoint")
+            val lastActivity = assertNotNull(s.find(session.id)).activity
+            val finishAt = lastActivity + 2 * day
+            assertTrue(ops.finishInactive(0, finishAt).isEmpty())
+            assertTrue(ops.finishInactive(2, finishAt - 1).isEmpty())
+            assertTrue(ops.clean(1, finishAt).isEmpty())
+            assertEquals(listOf(session.id), ops.finishInactive(2, finishAt))
+            assertEquals("CLOSED", s.find(session.id)?.state)
+            assertFalse(s.conflicts(session.world, session.region))
+            assertEquals(1, ops.history(session.id).size)
             assertTrue(ops.clean(0, Long.MAX_VALUE).isEmpty())
-            assertNotNull(s.find(session.id))
-            assertEquals(listOf(session.id), ops.clean(1, System.currentTimeMillis() + 172800000))
-            assertNull(s.find(session.id)); assertTrue(ops.history(session.id).isEmpty())
+            assertTrue(ops.clean(1, finishAt + day - 1).isEmpty())
+            assertEquals(listOf(session.id), ops.clean(1, finishAt + day))
+            assertNull(s.find(session.id))
+            assertTrue(ops.history(session.id).isEmpty())
         }
     }
     @Test fun `retention only enables for explicit positive integers and never removes busy sessions`() {
@@ -209,8 +244,14 @@ class BuildFlowTest {
             ops.execute(session, actor, p.id)
             val future = System.currentTimeMillis() + 172800000
             assertTrue(ops.clean(1, future).isEmpty())
-            assertNotNull(s.find(session.id))
-            ops.finish(session)
+            assertTrue(ops.finishInactive(1, future).isEmpty())
+            assertEquals("ACTIVE", s.find(session.id)?.state)
+            ops.finish(actor, session.id)
+            assertTrue(ops.finishInactive(1, future).isEmpty())
+            val restore = BuildTask(UUID.randomUUID(), session.id, actor, null, "RESTORE", p.blocks)
+            s.db.put("task", restore.id, session.id, restore)
+            assertTrue(ops.clean(1, future).isEmpty())
+            s.db.put("task", restore.id, session.id, restore.copy(state = "COMPLETED"))
             assertEquals(listOf(session.id), ops.clean(1, future))
         }
     }

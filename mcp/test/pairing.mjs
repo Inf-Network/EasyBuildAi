@@ -83,9 +83,11 @@ try {
         assert(!msg.error, JSON.stringify(msg.error));
         return msg.result;
     }
-    await call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "p1-test", version: "1" } });
+    const initialized = await call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "p1-test", version: "1" } });
+    assert.match(initialized.instructions, /call read_heightmap first/);
+    assert.match(initialized.instructions, /read_blocks with format: "columns"/);
     mcp.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-    assert.deepEqual((await call("tools/list", {})).tools.map((tool) => tool.name).sort(), ["commit", "connect", "execute", "export", "history", "list_sessions", "pair", "pair_status", "plan", "plan_recipe", "restore", "resume_session", "retry_request", "rollback", "session", "set_requirement", "status", "use_session"]);
+    assert.deepEqual((await call("tools/list", {})).tools.map((tool) => tool.name).sort(), ["commit", "connect", "execute", "export", "history", "list_sessions", "pair", "pair_status", "plan", "plan_recipe", "read_blocks", "read_heightmap", "restore", "resume_session", "retry_request", "rollback", "session", "set_requirement", "status", "use_session"]);
     async function tool(name, args, expected) {
         const result = await call("tools/call", { name, arguments: args });
         assert.deepEqual(result.structuredContent, { status: expected });

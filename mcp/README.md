@@ -34,6 +34,10 @@ npx --yes @infnetwork/easybuildai-mcp
 3. AI 使用 `use_session` 绑定提示词里的会话，调用 `plan_recipe` 或 `plan` 提交方块计划，再通过 `execute` 开始施工，并用 `status` 查看进度。
 4. 需要保存施工版本时用 `commit`，用 `history` 查看保存记录。可用 `restore` 恢复指定版本，或用 `rollback` 回滚单次任务。
 
+## 读取地形和方块
+
+绑定会话后，可先用 `read_heightmap` 查看表层高度和方块，再用 `read_blocks` 查看小片区域里的完整方块状态。两者都需要 `work_ref`、包含两端的相对坐标和正整数步长 `step`。详见 [读取施工区域](https://github.com/Inf-Network/EasyBuildAi/blob/main/docs/construction.zh-CN.md#读取施工区域)。
+
 ## 恢复会话
 
 断线后在游戏内执行 `/ebai resume [UUID]`，将恢复提示词交给 AI。AI 使用 `resume_session` 取得原会话的计划、任务进度和工作引用（`work_ref`）。恢复只读取进度，不会重跑施工任务。忘记会话 UUID 时可用 `list_sessions` 查找，有多个候选时由玩家选择。

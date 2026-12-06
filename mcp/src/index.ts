@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import packageInfo from "../package.json" with { type: "json" };
 import { registerConstruction } from "./tools.js";
+import { worldReadGuidance } from "./construction.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod/v4";
@@ -61,7 +62,10 @@ const result = async (action: () => Promise<Status>) => {
 };
 
 serveStdio(() => {
-    const mcp = new McpServer({ name: "easybuildai-builder", version: packageInfo.version });
+    const mcp = new McpServer(
+        { name: "easybuildai-builder", version: packageInfo.version },
+        { instructions: worldReadGuidance },
+    );
     mcp.registerTool("pair", {
         description: "Use the in-game one-time code. If pending, ask the player to confirm in Minecraft.",
         inputSchema: z.object({ server: serverAddress, code: token }),

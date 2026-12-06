@@ -38,6 +38,12 @@ permissions:
   easybuildai.command.build:
     description: 通过 MCP 提交和执行施工计划
     default: true
+  easybuildai.command.finish:
+    description: 结束自己的施工会话并保留历史
+    default: true
+  easybuildai.command.reopen:
+    description: 重新审批并开启自己已结束的施工会话
+    default: true
   easybuildai.command.commit:
     description: 保存建筑提交
     default: true
@@ -48,5 +54,5 @@ permissions:
     description: 放行回溯和回滚的会话所有权检查，仍需操作权限和区域审批
     default: op
   easybuildai.admin.session.delete:
-    description: 确认后删除会话及关联历史，不修改世界
+    description: 确认后永久删除会话及关联历史，不修改世界
     default: op

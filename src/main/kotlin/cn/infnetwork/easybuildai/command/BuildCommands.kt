@@ -4,6 +4,7 @@ import cc.vastsea.zrll.commandSystem.annontation.CommandHandler
 import cn.infnetwork.easybuildai.construction.BuildRuntime
 import cn.infnetwork.easybuildai.chat.MessageAction
 import cn.infnetwork.easybuildai.chat.MessageTone
+import cn.infnetwork.easybuildai.session.BuildSession
 import cn.infnetwork.easybuildai.session.SessionStore
 import com.google.gson.JsonObject
 import net.md_5.bungee.api.chat.ClickEvent
@@ -29,11 +30,14 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
                 else -> "已结束" to MessageTone.DETAIL
             }
             MessageTone.INFO.send(player, session.name)
-            if (session.state == "ACTIVE") MessageTone.INFO.send(player, "续接施工", action("复制恢复提示词", "/ebai resume ${session.id}"))
-            tone.send(player, state + if (store.busy(session.id)) " · 任务进行中" else "",
-                action("查看", "/ebai status ${session.id}"),
-                action("传送", "/ebai tp ${session.id}"),
-                action("命名", "/ebai name ${session.id}"))
+            val actions = buildList {
+                add(action("查看", "/ebai status ${session.id}"))
+                add(action("传送", "/ebai tp ${session.id}"))
+                add(action("命名", "/ebai name ${session.id}"))
+                addAll(lifecycleActions(player, session))
+                if (session.state == "ACTIVE") add(action("复制恢复提示词", "/ebai resume ${session.id}"))
+            }
+            tone.send(player, state + if (store.busy(session.id)) " · 任务进行中" else "", *actions.toTypedArray())
         }
         if (page < pages) MessageTone.INFO.send(player, "还有更多会话", action("下一页", "/ebai sessions ${page + 1}"))
     }
@@ -94,6 +98,31 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
         }
         MessageTone.ERROR.send(player, "建筑附近没有安全落点，未传送。")
     }
+    @CommandHandler(path = "/easybuildai finish <uuid>", description = "结束施工并保留历史", permission = "easybuildai.command.finish", allowConsole = false)
+    fun finish(player: Player, uuid: SessionRef) {
+        runtime.finish(player.uniqueId, uuid.id).whenComplete { state, failure -> runtime.onMain {
+            when {
+                failure != null -> lifecycleError(player, failure)
+                state == "FINISHING" -> MessageTone.WARNING.send(player, "正在收尾，停止后续批次后将释放选区。")
+                else -> MessageTone.SUCCESS.send(player, "施工已结束，选区已释放，历史已保留。",
+                    *lifecycleActions(player, store.find(uuid.id)))
+            }
+        } }
+    }
+
+    @CommandHandler(path = "/easybuildai reopen <uuid>", description = "重新开启已结束的施工会话", permission = "easybuildai.command.reopen", allowConsole = false)
+    fun reopen(player: Player, uuid: SessionRef) {
+        MessageTone.INFO.send(player, "正在检查原施工范围，请稍候。")
+        runtime.reopen(player.uniqueId, uuid.id).whenComplete { _, failure -> runtime.onMain {
+            if (failure != null) lifecycleError(player, failure)
+            else MessageTone.SUCCESS.send(player, "已重新开启原施工会话。",
+                action("复制恢复提示词", "/ebai resume ${uuid.id}"))
+        } }
+    }
+
+    private fun lifecycleError(player: Player, failure: Throwable) =
+        MessageTone.ERROR.send(player, (failure.cause?.message ?: failure.message ?: "操作失败").take(256))
+
     @CommandHandler(path = "/easybuildai commit <uuid>", description = "保存建筑提交", permission = "easybuildai.command.commit", allowConsole = false)
     fun commit(player: Player, uuid: SessionRef) = call(player, uuid, "commit")
     @CommandHandler(path = "/easybuildai commit <uuid> <message>", description = "保存带说明的建筑提交", permission = "easybuildai.command.commit", allowConsole = false)
@@ -118,19 +147,19 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
     }
     @CommandHandler(path = "/easybuildai rollback <uuid> <task>", description = "按任务记录回滚", permission = "easybuildai.command.restore", allowConsole = false)
     fun rollback(player: Player, uuid: SessionRef, task: TaskRef) = call(player, uuid, "rollback", "task_id", task.id.toString())
-    @CommandHandler(path = "/easybuildai admin session delete <uuid>", description = "确认后删除会话及历史", permission = "easybuildai.admin.session.delete", allowConsole = false)
+    @CommandHandler(path = "/easybuildai admin session delete <uuid>", description = "确认后永久删除会话及历史", permission = "easybuildai.admin.session.delete", allowConsole = false)
     fun delete(player: Player, uuid: SessionRef) {
         val session = store.find(uuid.id) ?: return MessageTone.ERROR.send(player, "会话不存在。")
         confirmations[player.uniqueId] = uuid.id to (System.currentTimeMillis() + 30000)
-        MessageTone.WARNING.send(player, "将删除会话及 ${runtime.operations.history(uuid.id).size} 个提交。\n会话：${session.name}\n世界方块不受影响。",
-            action("确认删除", "/ebai admin session delete ${uuid.id} confirm"))
+        MessageTone.WARNING.send(player, "将永久删除会话及 ${runtime.operations.history(uuid.id).size} 个提交。\n会话：${session.name}\n世界方块不受影响。",
+            action("确认永久删除", "/ebai admin session delete ${uuid.id} confirm"))
     }
-    @CommandHandler(path = "/easybuildai admin session delete <uuid> confirm", description = "确认删除会话及历史", permission = "easybuildai.admin.session.delete", allowConsole = false)
+    @CommandHandler(path = "/easybuildai admin session delete <uuid> confirm", description = "确认永久删除会话及历史", permission = "easybuildai.admin.session.delete", allowConsole = false)
     fun confirmDelete(player: Player, uuid: SessionRef) {
         val pending = confirmations.remove(player.uniqueId)
         if (pending == null || pending.first != uuid.id || pending.second < System.currentTimeMillis()) return MessageTone.ERROR.send(player, "确认已过期，请重新发起删除。")
         runtime.delete(uuid.id, player.uniqueId).whenComplete { _, failure -> runtime.onMain {
-            if (failure == null) MessageTone.SUCCESS.send(player, "已删除会话及历史。")
+            if (failure == null) MessageTone.SUCCESS.send(player, "已永久删除会话及历史。")
             else MessageTone.ERROR.send(player, failure.cause?.message ?: failure.message ?: "删除失败")
         } }
     }
@@ -160,4 +189,14 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
         } }
     }
     private fun action(label: String, command: String) = MessageAction(label, label, ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
+}
+
+internal fun lifecycleActions(player: Player, session: BuildSession?): Array<MessageAction> {
+    val (command, label, hint) = when (session?.state) {
+        "ACTIVE" -> Triple("finish", "结束施工", "停止后续施工并释放选区，保留历史")
+        "CLOSED" -> Triple("reopen", "重新开启", "重新审批并占用原选区")
+        else -> return emptyArray()
+    }
+    if (!player.hasPermission("easybuildai.command.$command")) return emptyArray()
+    return arrayOf(MessageAction(label, hint, ClickEvent(ClickEvent.Action.RUN_COMMAND, "/ebai $command ${session.id}")))
 }

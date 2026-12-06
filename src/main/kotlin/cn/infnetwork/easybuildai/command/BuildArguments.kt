@@ -36,7 +36,13 @@ internal class BuildArguments(private val store: SessionStore, private val type:
         val admin = args.take(3) == listOf("admin", "session", "delete") && player.hasPermission("easybuildai.admin.session.delete")
         val accessible = store.all().filter { it.player == player.uniqueId || historyBypass || admin }
         val values = when (type) {
-            SessionRef::class.java -> accessible.map { it.id.toString() }
+            SessionRef::class.java -> accessible.filter {
+                when (args.firstOrNull()) {
+                    "finish" -> it.state == "ACTIVE"
+                    "reopen" -> it.state == "CLOSED"
+                    else -> true
+                }
+            }.map { it.id.toString() }
             CommitRef::class.java, TaskRef::class.java -> {
                 val session = try { UUID.fromString(StringArgumentType.getString(context, "uuid")) } catch (_: IllegalArgumentException) { null }
                 if (accessible.none { it.id == session } || session == null) emptyList() else {

@@ -3,6 +3,7 @@ package cn.infnetwork.easybuildai.construction
 import cn.infnetwork.easybuildai.session.BuildSession
 import cn.infnetwork.easybuildai.session.RegionLimits
 import org.bukkit.Bukkit
+import org.bukkit.ChunkSnapshot
 import org.bukkit.World
 import org.bukkit.block.TileState
 import org.bukkit.plugin.java.JavaPlugin
@@ -40,6 +41,13 @@ internal class BukkitWorldAccess(private val plugin: JavaPlugin, private val lim
         }
         return world.getBlockAt(x, r.minY() + b.y, z)
     }
+    fun snapshotLoadedChunk(session: BuildSession, chunkX: Int, chunkZ: Int): ChunkSnapshot {
+        main()
+        val world = requireNotNull(Bukkit.getWorld(session.world)) { "施工世界未加载" }
+        require(world.isChunkLoaded(chunkX, chunkZ)) { "读取区块未加载，请靠近施工区域后重试" }
+        return world.getChunkAt(chunkX, chunkZ).getChunkSnapshot(false, false, false)
+    }
+
     override fun read(session: BuildSession, block: Voxel): ObservedBlock {
         val b = block(session, block)
         return ObservedBlock(b.blockData.asString, b.state is TileState)

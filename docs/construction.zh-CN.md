@@ -7,19 +7,21 @@
 
 | 命令 | 行为 | 权限（默认） |
 | --- | --- | --- |
-| `/ebai sessions [页码]` | 每页 8 条，查看自己全部会话、名称和活跃状态；点击查看、传送或输入名称 | `easybuildai.command.sessions`（所有人） |
+| `/ebai sessions [页码]` | 每页 8 条，查看自己的会话。在同一排点击查看、传送、命名或复制活动会话的恢复提示词 | `easybuildai.command.sessions`（所有人） |
 | `/ebai status` | 打开自己的会话列表 | `easybuildai.command.sessions`（所有人） |
 | `/ebai status <uuid>` | 查看范围、最近 5 个任务的状态、已处理/总数、冲突和失败原因 | `easybuildai.command.status`（所有人） |
 | `/ebai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name`（所有人） |
 | `/ebai name <uuid> <名称>` | 起名或改名，可包含空格，1–48 字符；名称随会话持久化 | `easybuildai.command.name`（所有人） |
 | `/ebai tp <uuid>` | 传送到自己的建筑附近；无安全落点或世界未加载时拒绝，不修改世界 | `easybuildai.command.teleport`（所有人） |
+| `/ebai finish <uuid>` | 软删除自己的工程，释放选区并保留历史 | `easybuildai.command.finish`（所有人） |
+| `/ebai reopen <uuid>` | 重新审批原选区并开启原工程 | `easybuildai.command.reopen`（所有人） |
 | `/ebai commit <uuid> [说明]` | 无运行或排队任务时保存 checkpoint，返回提交 ID | `easybuildai.command.commit`（所有人） |
 | `/ebai history <uuid>` | 查看最近 20 个提交和回溯按钮；MCP history 可读全部提交 | `easybuildai.command.status`（所有人） |
 | `/ebai preview <uuid> <提交ID>` | 仅向本人显示已加载的回溯变更；不改动世界，不创建任务 | `easybuildai.command.restore`（所有人） |
 | `/ebai preview cancel` | 退出个人预览；预览也会在 60 秒后自动退出 | `easybuildai.command.restore`（所有人） |
 | `/ebai restore <uuid> <提交ID>` | 回溯到指定提交，以新任务逐批执行 | `easybuildai.command.restore`（所有人） |
 | `/ebai rollback <uuid> <任务ID>` | 按单次任务日志回滚，包括中断任务 | `easybuildai.command.restore`（所有人） |
-| `/ebai admin session delete <uuid>` | 显示名称、UUID、提交数，30 秒内点击确认删除；保留世界方块 | `easybuildai.admin.session.delete`（OP） |
+| `/ebai admin session delete <uuid>` | 显示名称、UUID、提交数，30 秒内点击确认永久删除；保留世界方块 | `easybuildai.admin.session.delete`（OP） |
 
 UUID 参数支持 CommandSystem 的 Tab 补全；会话补全按可访问性过滤，提交和任务 ID 按前面的会话过滤。
 拥有 `easybuildai.history.bypass`（默认 OP）的账号可回溯/回滚他人会话；该权限只放行所有权检查，
@@ -92,6 +94,7 @@ build:
   blocks-per-tick: 128
   tick-budget-millis: 3
 session-history:
+  auto-finish-days: 0
   retention-days: 0
 ```
 
@@ -107,13 +110,16 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 须先回滚对应任务，再保存 checkpoint 或回溯到其他提交。回溯旧提交也能撤销后续新增的位置。
 已结束会话仍可按权限回溯，任务期间临时占区，普通施工不会重新开放。
 
-游戏命令和 MCP 均不提供手动收尾入口。会话可由配置的保留期清理，或由管理员确认删除。
+工程所有者可以在 `/ebai status <uuid>` 的状态行或会话列表点击「结束施工」和「重新开启」。`finish` 就是软删除。它取消排队任务，停止后续批次，收尾完成后释放选区，工程在列表中标为「已结束」。世界方块、工程 UUID、提交和施工记录均保留。`reopen` 要求配对有效、原选区可用且通过开工审批，随后用同一个 UUID 继续施工。已停止的任务不会自动重跑。两个操作仅在游戏内提供。只有管理员确认永久删除或保留期到期清理才会移除会话与历史，永久删除后无法重开。
 
-历史默认无限期保留。`retention-days` 缺省、留空或 0 均关闭自动清理；正整数才启用，
-清理超过对应天数无写入活动且没有任务的会话。开工、实际施工、提交和回溯更新活动时间，
-轮询、查询和改名不续期。启用清理后首次检查约 1 分钟，随后约每小时检查。
-手动删除或自动清理时，会话、计划、任务、提交及去重记录同事务删除，记录 UUID、来源和时间供审计；
-原提交不能再回溯，世界方块保持现状。
+两个到期规则可以独立开启。缺省、留空或设为 `0` 会关闭对应规则，正整数表示闲置天数。
+
+- `session-history.auto-finish-days`：活动工程闲置满指定天数且没有排队或运行任务时，自动执行软删除，释放选区并保留工程与历史。所有者仍可重开。
+- `session-history.retention-days`：只永久清理已结束且没有排队或运行任务的工程。从手动或自动结束时重新计时。在已结束工程上保存提交或执行回溯等写入会刷新保留期。关闭自动结束时，手动结束的工程仍适用此规则。
+
+例如，配置自动结束为 7 天、历史保留为 30 天时，活动工程闲置满 7 天后先结束，再至少保留 30 天。重开后从重开时间重新计算活动工程的闲置期。查询、轮询和改名不会刷新计时。启用任一规则后，首次检查约在启动 1 分钟后，随后约每小时检查。
+
+管理员确认永久删除和到期清理都会在同一事务移除会话、计划、任务、提交和请求去重记录，并记录 UUID、来源和时间供审计。世界方块保持现状。
 
 ## 断线与上下文恢复（P4）
 
@@ -123,6 +129,34 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 - `use_session` 与 `resume_session` 返回结构化工作引用，后续调用必须携带 `work_ref`。各次绑定生成独立引用，存储于本机 `~/.easybuildai/construction/`；MCP 重启后引用仍有效，切换不会改变旧引用的目标。没有目标的写操作会被拒绝。
 - 玩家明确要求保存需求时调用 `set_requirement(work_ref, requirement)`（最多 16000 字符），原文保存在服务端会话，恢复时返回。明确变更才更新；未通过工具保存的聊天文字无法恢复。只读查询与恢复不更新会话活动时间。
 - 网络异常后使用 `retry_request` 和原 `request_id` 重试写操作，勿另建计划代替未知结果的原请求。服务端重启中断的任务先查询，再按需回滚，不自动重跑。
+
+## 读取施工区域
+
+读取建议由 MCP 在初始化时下发，也会随 `use_session` 和 `resume_session` 的结果返回。玩家可直接复制游戏内生成的开工提示并附上需求。
+
+取得 `work_ref` 后，先用 `read_heightmap` 查看地形。它返回采样列在指定 Y 范围内的最高非空气方块及其相对高度。空列的 `y` 和 `state` 均为 `null`。需要逐层检查已有建筑时，优先用 `read_blocks` 的 `format: "columns"`，在一次调用中读取更多方块。格式保留完整方块状态（如 `minecraft:oak_log[axis=x]`）及空气，并合并同一列中连续相同的状态。不传 `format` 时仍返回逐方块的 `samples`。
+
+两个工具均接收 `work_ref`、`min_x/min_y/min_z`、`max_x/max_y/max_z` 和正整数 `step`。坐标相对于施工选区的最小角，上下界均包含。高度图从最小 X、Z 以 `step` 间隔抽样，每列仍逐格向下检查。精确读取的三个轴都按 `step` 抽样，`step: 1` 会读取范围内每个方块。先读高度图，再按需读取相关的建筑层。收到采样数超限时，缩小范围、增大步长或改用 `columns`，避免用原参数反复调用。收到频率限制时，等满错误消息提示的毫秒数。
+
+`columns` 返回每列的 `x`、`z` 和从低到高的 `runs`。每项是 `[数量, 方块状态]`，从响应中的 `min_y` 开始，每个样本按 `step` 前进。例如 `min_y: 0`、`step: 1` 和 `runs: [[2, "minecraft:stone"], [3, "minecraft:air"]]` 表示 Y=0–1 是石头，Y=2–4 是空气。
+
+只允许已配对、在线且有 `easybuildai.command.status` 权限的活动会话所有者读取。服务器只读取已加载区块，如遇未加载区块，请靠近相应区域后重试。读取不会写入世界、创建施工任务或延长会话保留期。主线程分 tick 捕获已加载区块的只读快照。逐方块扫描、高度计算和结果编码在独立后台线程完成。各区块可能在不同 tick 捕获，结果不保证来自同一个时刻。
+
+服务器在 `config.yml` 的 `world-read` 中配置上限，同一时间只处理一次读取。
+
+| 设置 | 默认值 | 含义 |
+| --- | ---: | --- |
+| `max-volume` | 262144 | 请求闭区间的最大体积，含未采样方块。 |
+| `max-samples` | 16384 | 高度图的最大列数，或逐方块格式的最大采样数。 |
+| `max-column-samples` | 65536 | 列压缩格式编码前的最大方块采样数。 |
+| `max-chunks` | 128 | 单次读取最多捕获的区块数，只统计实际采样的区块。 |
+| `min-step` | 1 | 允许的最小步长，增大可降低读取密度。 |
+| `max-response-bytes` | 2097152 | 单次读取的 JSON 响应大小限制。 |
+| `interval-millis` | 500 | 同一玩家两次受理读取之间的最短时间。 |
+| `chunks-per-tick` | 1 | 主线程每 tick 最多捕获的区块快照数。 |
+| `tick-budget-millis` | 2 | 捕获快照后若已达到时间预算，剩余区块留到下个 tick。单个快照由 Spigot 同步捕获，不能在中间暂停。 |
+
+已有的 `world-read` 配置值会覆盖新默认值。原 `world-read.blocks-per-tick` 已由 `chunks-per-tick` 替代，施工使用的 `build.blocks-per-tick` 仍有效。
 
 ## 复跑 P5 跨服联调
 
