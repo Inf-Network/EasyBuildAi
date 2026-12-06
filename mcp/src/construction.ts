@@ -138,7 +138,7 @@ export async function operation(
             "Plan exceeds 3 MB payload limit; split it into smaller plans",
         );
     const action = (payload as { action?: string }).action;
-    if (action === "status" || action === "session" || action === "history")
+    if (action === "status" || action === "session" || action === "history" || action === "read_heightmap" || action === "read_blocks")
         return { request_id, ...(await send(work, request_id, raw)) };
     // Persist writes before transmission; retries never change target or payload.
     await save(join(root, request_id + ".request"), { work_ref, work, raw });

@@ -259,6 +259,10 @@ UUID 是会话标识。查询和施工需要已绑定的身份及相应权限。
 
 ## 阶段 6 · 游戏内方块读取（首版后）
 
+**状态：开发完成，隔离 Spigot 1.21.11 验证通过。** 新增 `read_heightmap` 和 `read_blocks`，按活动施工会话的相对坐标读取已加载区块。范围、采样数、密度、响应大小、频率和单 tick 预算均可通过 `world-read` 配置。用法见[施工说明](construction.zh-CN.md#读取施工区域)。
+
+2026 年 12 月 6 日，JDK 21 下 `./gradlew clean check shadowJar apiJar pairingIntegration` 和 `npm test --prefix mcp` 通过。隔离双 Spigot 联调通过，验证 MCP 高度图、空列、精确方块、越界、体积、采样数与频率拒绝，以及读取后会话活动时间和施工任务保持原值。正式服未部署本次变更。
+
 ### 目标
 
 让 AI 理解实际地形与已有方块。

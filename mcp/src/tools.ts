@@ -48,6 +48,14 @@ export function registerConstruction(mcp: McpServer) {
         description: "Recover an explicit original session and durable plans/tasks after reconnect. Does not execute or restart tasks. Carry the returned work_ref on subsequent calls.",
         inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid() }),
     }, ({ server, uuid }) => wrap(() => useSession(server, uuid, true)));
+    for (const action of ["read_heightmap", "read_blocks"] as const) {
+        mcp.registerTool(action, {
+            description: action === "read_heightmap"
+                ? "Read terrain first: highest non-air block in each sampled column, within inclusive relative bounds. Null y means empty column. Live batched observation, not an atomic snapshot."
+                : "Read exact block states in a small relative subregion (split by chunks as needed). Inclusive bounds, step controls density. Live batched observation; no world writes.",
+            inputSchema: z.object({ work_ref: z.uuid(), min_x: z.int().nonnegative(), min_y: z.int().nonnegative(), min_z: z.int().nonnegative(), max_x: z.int().nonnegative(), max_y: z.int().nonnegative(), max_z: z.int().nonnegative(), step: z.int().positive() }),
+        }, ({ work_ref, ...bounds }) => wrap(() => operation(work_ref, { action, ...bounds })));
+    }
     mcp.registerTool(
         "plan",
         {

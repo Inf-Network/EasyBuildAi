@@ -40,6 +40,15 @@ internal class BukkitWorldAccess(private val plugin: JavaPlugin, private val lim
         }
         return world.getBlockAt(x, r.minY() + b.y, z)
     }
+    fun readLoadedState(session: BuildSession, block: Voxel): String {
+        main()
+        val world = requireNotNull(Bukkit.getWorld(session.world)) { "施工世界未加载" }
+        val region = session.region
+        val x = region.minX() + block.x
+        val z = region.minZ() + block.z
+        require(world.isChunkLoaded(x shr 4, z shr 4)) { "读取区块未加载，请靠近施工区域后重试" }
+        return world.getBlockAt(x, region.minY() + block.y, z).blockData.asString
+    }
     override fun read(session: BuildSession, block: Voxel): ObservedBlock {
         val b = block(session, block)
         return ObservedBlock(b.blockData.asString, b.state is TileState)

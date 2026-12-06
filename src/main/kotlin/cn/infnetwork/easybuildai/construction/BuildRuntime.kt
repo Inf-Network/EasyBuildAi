@@ -25,6 +25,8 @@ internal class BuildRuntime(
     private val io = Executors.newSingleThreadExecutor { task -> Thread(task, "EasyBuildAi-construction-io") }
     private val world = BukkitWorldAccess(plugin, limits)
     private val compiler = PlanCompiler(plugin.config.getInt("build.max-plan-blocks", 32768), plugin.config.getInt("build.max-plan-chunks", 64))
+    private var reading: CompletableFuture<JsonObject>? = null
+    private val nextRead = mutableMapOf<UUID, Long>()
     private var authorizedTask: Pair<UUID, Pair<String, Long>>? = null
     private val engine = BuildEngine(store, world, io, ::authorize,
         plugin.config.getInt("build.blocks-per-tick", 128), plugin.config.getLong("build.tick-budget-millis", 3) * 1000000,
@@ -69,7 +71,7 @@ internal class BuildRuntime(
         return bypass
     }
     private fun permissionFor(action: String) = when (action) {
-        "session", "status", "history", "resume_session" -> "easybuildai.command.status"
+        "session", "status", "history", "resume_session", "read_heightmap", "read_blocks" -> "easybuildai.command.status"
         "commit" -> "easybuildai.command.commit"
         "restore", "rollback" -> "easybuildai.command.restore"
         else -> "easybuildai.command.build"
@@ -125,8 +127,9 @@ internal class BuildRuntime(
         val credential = expectedBinding ?: requireNotNull(pairing?.binding(actor)) { "配对已撤销" }
         val input = BuildDatabase.json.fromJson(raw, JsonObject::class.java)
         val action = input.get("action")?.asString ?: error("缺少 action")
-        require(action in setOf("session", "status", "plan", "execute", "commit", "history", "restore", "rollback", "list_sessions", "resume_session", "set_requirement")) { "未知操作" }
+        require(action in setOf("session", "status", "plan", "execute", "commit", "history", "restore", "rollback", "list_sessions", "resume_session", "set_requirement", "read_heightmap", "read_blocks")) { "未知操作" }
         val fields = when (action) {
+            "read_heightmap", "read_blocks" -> setOf("action", "min_x", "min_y", "min_z", "max_x", "max_y", "max_z", "step")
             "set_requirement" -> setOf("action", "requirement")
             "plan" -> setOf("action", "plan")
             "execute" -> setOf("action", "plan_id")
@@ -144,6 +147,11 @@ internal class BuildRuntime(
             require(pairing?.binding(actor) == credential) { "配对授权已变化" }
             operations.listSessions(actor, requireNotNull(pairing).serverId)
         } }
+        if (action == "read_heightmap" || action == "read_blocks") {
+            return onIo { requireNotNull(store.find(sessionId)) { "会话不存在" } }.thenCompose { session ->
+                readWorld(actor, session, credential, input, action == "read_heightmap")
+            }
+        }
         return onMain {
             require(pairing?.binding(actor) == credential) { "配对授权已变化" }
             val session = requireNotNull(store.find(sessionId)) { "会话不存在" }
@@ -180,12 +188,67 @@ internal class BuildRuntime(
             }, io) }
         }
     }
+    private fun readWorld(actor: UUID, session: BuildSession, credential: Pair<String, Long>, input: JsonObject, overview: Boolean): CompletableFuture<JsonObject> = onMain {
+        require(pairing?.binding(actor) == credential) { "配对授权已变化" }
+        permission(actor, "read_blocks", session)
+        require(session.state == "ACTIVE") { "会话已结束" }
+        val region = ReadRegion.parse(input)
+        region.validate(session.region.width(), session.region.height(), session.region.length(),
+            plugin.config.getLong("world-read.max-volume", 65536).coerceIn(1, 1000000),
+            plugin.config.getInt("world-read.max-samples", 4096).coerceIn(1, 32768),
+            plugin.config.getInt("world-read.min-step", 1).coerceAtLeast(1), overview)
+        require(reading == null) { "已有读取正在执行，请稍后重试" }
+        val now = System.nanoTime()
+        require(nextRead[actor]?.let { now - it >= 0 } != false) { "读取过于频繁，请稍后重试" }
+        nextRead.entries.removeIf { now - it.value >= 0 }
+        nextRead[actor] = now + TimeUnit.MILLISECONDS.toNanos(plugin.config.getLong("world-read.interval-millis", 2000).coerceIn(1, 60000))
+        val result = CompletableFuture<JsonObject>()
+        val scan = WorldReadScan(region, overview)
+        val perTick = plugin.config.getInt("world-read.blocks-per-tick", 256).coerceIn(1, 4096)
+        val budget = plugin.config.getLong("world-read.tick-budget-millis", 2).coerceIn(1, 10) * 1000000
+        val maxBytes = plugin.config.getInt("world-read.max-response-bytes", 1048576).coerceIn(1024, 3000000)
+        val deadline = now + TimeUnit.SECONDS.toNanos(20)
+        var currentSession = CompletableFuture.completedFuture<BuildSession?>(session)
+        object : org.bukkit.scheduler.BukkitRunnable() {
+            override fun run() {
+                try {
+                    check(!closed && System.nanoTime() - deadline < 0) { "读取已关闭或超时，请缩小范围" }
+                    require(pairing.binding(actor) == credential) { "配对授权已变化" }
+                    if (!currentSession.isDone) return
+                    val current = requireNotNull(currentSession.join()) { "会话不存在" }
+                    require(current.state == "ACTIVE") { "会话已结束" }
+                    require(current.region == session.region && current.world == session.world) { "会话范围变化" }
+                    permission(actor, "read_blocks", current)
+                    world.validate(current)
+                    val start = System.nanoTime()
+                    var count = 0
+                    while (!scan.done && count++ < perTick && System.nanoTime() - start < budget) {
+                        scan.next({ world.readLoadedState(current, it) }, maxBytes)
+                    }
+                    if (scan.done) {
+                        cancel()
+                        reading = null
+                        result.complete(scan.result(current))
+                    } else currentSession = onIo { store.find(session.id) }
+                } catch (failure: Exception) {
+                    cancel()
+                    reading = null
+                    result.completeExceptionally(failure)
+                }
+            }
+        }.runTaskTimer(plugin, 1, 1)
+        reading = result
+        result
+    }.thenCompose { it }
+
     fun delete(id: UUID, actor: UUID): CompletableFuture<Unit> = CompletableFuture.supplyAsync({
         store.db.transaction { operations.delete(id, "admin:$actor") }
         plugin.logger.info("管理员 $actor 删除建筑会话 $id")
     }, io)
     override fun close() {
         closed = true
+        reading?.completeExceptionally(IllegalStateException("插件正在关闭"))
+        reading = null
         timer.cancel()
         engine.close()
         io.shutdown()

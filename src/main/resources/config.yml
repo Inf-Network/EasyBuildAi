@@ -26,3 +26,12 @@ build:
 session-history:
   # 0 或留空关闭自动清理；正整数才启用。
   retention-days: 0
+# P6：相对坐标闭区间，只读取施工范围内的世界方块。
+world-read:
+  max-volume: 65536
+  max-samples: 4096
+  min-step: 1
+  max-response-bytes: 1048576
+  interval-millis: 2000
+  blocks-per-tick: 256
+  tick-budget-millis: 2

@@ -97,7 +97,7 @@ async function createInstance(name) {
 }
 async function start(state, approval) {
     await writeFile(join(state.data, "config.yml"),
-        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\n`);
+        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  blocks-per-tick: 1\n`);
     state.logs = [];
     state.process = spawn(join(process.env.JAVA_HOME, "bin/java"), [
         "-Xms256M", "-Xmx768M", "-jar", spigot, "nogui",
@@ -230,6 +230,26 @@ try {
     const doneB = await tool("execute", { work_ref: refB, plan_id: planB.plan_id });
     assert.equal((await completed(tool, refB, doneB.task_id)).cursor, 2);
     await checkBlock(b, "gold_block");
+    const bounds = { work_ref: refB, min_x: 0, min_y: 0, min_z: 0, max_x: 0, max_y: 2, max_z: 1, step: 1 };
+    const beforeRead = await tool("status", { work_ref: refB });
+    const overview = await tool("read_heightmap", bounds);
+    assert.deepEqual(overview.samples, [
+        { x: 0, y: 0, z: 0, state: "minecraft:gold_block" },
+        { x: 0, y: null, z: 1, state: null },
+    ]);
+    assert.match(await tool("read_blocks", bounds, true), /读取过于频繁/);
+    assert.match(await tool("read_blocks", { ...bounds, max_x: 8 }, true), /读取范围超出施工范围/);
+    assert.match(await tool("read_blocks", { ...bounds, max_x: 7, max_z: 7 }, true), /读取范围过大/);
+    assert.match(await tool("read_blocks", { ...bounds, max_x: 1 }, true), /读取采样数量过大/);
+    await delay(2000);
+    const exact = await tool("read_blocks", { ...bounds, max_z: 0 });
+    assert.deepEqual(exact.samples.map(({ y, state }) => [y, state]), [
+        [0, "minecraft:gold_block"], [1, "minecraft:air"], [2, "minecraft:air"],
+    ]);
+    const afterRead = await tool("status", { work_ref: refB });
+    assert.equal(afterRead.session.activity, beforeRead.session.activity);
+    assert.deepEqual(afterRead.tasks, beforeRead.tasks);
+
 
     a.drop = true;
     const error = await tool("execute", { work_ref: refA, plan_id: planA.plan_id }, true);
@@ -268,6 +288,7 @@ try {
     await completed(tool, recovered.work_ref, continued.task_id);
     await checkBlock(a, "emerald_block");
     await checkBlock(b, "gold_block");
+
     await tool("commit", { work_ref: recovered.work_ref, message: "P5 A" });
     await tool("commit", { work_ref: refB, message: "P5 B" });
 
