@@ -97,13 +97,15 @@ internal class PairingService(
     }
 
     @Synchronized
-    fun authenticateBuild(nonce: String, proof: String, session: UUID, request: UUID, raw: String): BuildAuthentication? {
+    @JvmOverloads
+    fun authenticateBuild(nonce: String, proof: String, session: UUID, request: UUID, raw: String, action: String = "build"): BuildAuthentication? {
         prune()
         val challenge = challenges[nonce] ?: return null
-        if (challenge.action != "build") return null
-        val key = keyFor(challenge.player, challenge.keyId, "build") ?: return null
+        if (challenge.action != action) return null
+        val key = keyFor(challenge.player, challenge.keyId, action) ?: return null
         if (!SignedRequest.verify(key, proof, serverId.toString(), audience, challenge.player.toString(),
-                challenge.keyId, "build", "POST", "/v1/build", nonce, session.toString(), request.toString(), SignedRequest.digest(raw))) return null
+                challenge.keyId, if (action == "build") "build" else "preview", if (action == "build") "POST" else "GET",
+                "/v1/$action", nonce, session.toString(), request.toString(), SignedRequest.digest(raw))) return null
         challenges.remove(nonce)
         return BuildAuthentication(challenge.player, requireNotNull(binding(challenge.player)))
     }

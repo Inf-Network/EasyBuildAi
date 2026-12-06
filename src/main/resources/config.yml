@@ -38,3 +38,8 @@ world-read:
   interval-millis: 500
   chunks-per-tick: 1
   tick-budget-millis: 2
+world-preview:
+  enabled: false
+  port: 20383 # 仅监听 127.0.0.1，反代公开 /v1/preview
+  snapshot-interval-ticks: 4
+  bytes-per-second: 131072 # 全服预览数据的发送预算

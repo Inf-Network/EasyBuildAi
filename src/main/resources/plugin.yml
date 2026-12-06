@@ -11,6 +11,9 @@ commands:
     aliases: [ebai]
     usage: /<command> help
 permissions:
+  easybuildai.preview:
+    description: 通过已配对 MCP 同步和预览自己的活动工程
+    default: true
   easybuildai.command.version:
     description: 查看 EasyBuildAi 版本
     default: true

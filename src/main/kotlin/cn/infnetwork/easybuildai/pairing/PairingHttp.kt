@@ -54,7 +54,7 @@ internal class PairingHttp @JvmOverloads constructor(
                 exchange.reply(200, result.player.toString())
             }
             "/v1/challenge" -> {
-                if (fields.size != 3 || fields[2] !in setOf("connect", "status", "build")) {
+                if (fields.size != 3 || fields[2] !in setOf("connect", "status", "build", "preview")) {
                     return exchange.reply(400, "invalid")
                 }
                 val player = uuid(fields[0]) ?: return exchange.reply(400, "invalid")
