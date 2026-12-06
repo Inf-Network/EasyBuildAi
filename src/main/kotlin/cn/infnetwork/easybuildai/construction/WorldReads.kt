@@ -18,6 +18,15 @@ internal data class ReadRegion(val minX: Int, val minY: Int, val minZ: Int, val 
         require(samples <= maxSamples) { "读取采样数量过大（需要 $samples，上限 $maxSamples），请缩小范围或增大 step；请勿原样重试" }
         return samples
     }
+    fun sampledChunks(originX: Int, originZ: Int, maxChunks: Int): List<Pair<Int, Int>> {
+        fun axis(min: Int, max: Int, origin: Int) =
+            (min..max step step).asSequence().map { (origin + it) shr 4 }.distinct().take(maxChunks + 1).toList()
+        val xs = axis(minX, maxX, originX)
+        val zs = axis(minZ, maxZ, originZ)
+        require(xs.size * zs.size <= maxChunks) { "读取涉及过多区块（上限 $maxChunks），请缩小范围或增大 step" }
+        return xs.flatMap { x -> zs.map { z -> x to z } }
+    }
+
     companion object {
         fun parse(input: JsonObject): ReadRegion {
             fun integer(name: String): Int {

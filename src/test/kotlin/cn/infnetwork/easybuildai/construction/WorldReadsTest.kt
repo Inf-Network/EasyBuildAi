@@ -17,6 +17,12 @@ class WorldReadsTest {
         assertFailsWith<IllegalArgumentException> { region.validate(4, 4, 4, 64, 64, 2) }
         assertFailsWith<IllegalArgumentException> { region.copy(step = 0).validate(4, 4, 4, 64, 64, 1) }
     }
+    @Test fun `snapshots include only sampled chunks even across negative world coordinates`() {
+        val request = ReadRegion(0, 0, 0, 63, 1, 63, 32)
+        assertEquals(listOf(-1 to -1, -1 to 1, 1 to -1, 1 to 1), request.sampledChunks(-1, -1, 4))
+        assertFailsWith<IllegalArgumentException> { request.sampledChunks(-1, -1, 3) }
+        assertEquals(listOf(0 to 0, 1 to 0), ReadRegion(0, 0, 0, 1, 0, 0, 1).sampledChunks(15, 0, 2))
+    }
     @Test fun `heightmap searches downward and snapshot samples exact coordinates`() {
         val region = ReadRegion(0, 0, 0, 1, 3, 0, 1)
         val seen = mutableListOf<Voxel>()

@@ -29,11 +29,12 @@ session-history:
   retention-days: 0 # 只永久清理已结束且无任务的工程。
 # P6：相对坐标闭区间，只读取施工范围内的世界方块。
 world-read:
-  max-volume: 65536
-  max-samples: 4096
-  max-column-samples: 16384 # read_blocks 使用 columns 时的方块采样上限。
+  max-volume: 262144
+  max-samples: 16384
+  max-column-samples: 65536 # read_blocks 使用 columns 时的方块采样上限。
+  max-chunks: 128
   min-step: 1
-  max-response-bytes: 1048576
-  interval-millis: 2000
-  blocks-per-tick: 256
+  max-response-bytes: 2097152
+  interval-millis: 500
+  chunks-per-tick: 1
   tick-budget-millis: 2

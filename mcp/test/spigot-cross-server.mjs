@@ -97,7 +97,7 @@ async function createInstance(name) {
 }
 async function start(state, approval) {
     await writeFile(join(state.data, "config.yml"),
-        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  max-column-samples: 16\n  blocks-per-tick: 1\n`);
+        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  max-column-samples: 16\n  interval-millis: 2000\n  chunks-per-tick: 1\n`);
     state.logs = [];
     state.process = spawn(join(process.env.JAVA_HOME, "bin/java"), [
         "-Xms256M", "-Xmx768M", "-jar", spigot, "nogui",
@@ -337,7 +337,18 @@ try {
     await tool("resume_session", { server: a.url, uuid: first }, true);
     one.bot.quit();
     assert.equal((await tool("status", { work_ref: refB })).tasks.length, 1);
-    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen and admin purge.");
+    const terrainStart = b.logs.length;
+    b.process.stdin.write("setblock 15 80 0 minecraft:oak_log[axis=x]\nsetblock 16 80 0 minecraft:red_wool\n");
+    await until(() => b.logs.slice(terrainStart).filter(line => line.includes("Changed the block")).length === 2, "placed blocks on chunk boundary");
+    await message(two, /(First position set|worldedit\.selection\.cuboid\.explain\.primary)/i, () => two.bot.chat("//pos1 15,80,0"));
+    await message(two, /(Second position set|worldedit\.selection\.cuboid\.explain\.secondary)/i, () => two.bot.chat("//pos2 16,82,0"));
+    const acrossChunks = await message(two, new RegExp("施工会话 (" + uuidPattern + ")"), () => two.bot.chat("/ebai start"));
+    const acrossWork = await tool("use_session", { server: b.url, uuid: acrossChunks });
+    const acrossRead = await tool("read_blocks", {
+        work_ref: acrossWork.work_ref, min_x: 0, min_y: 0, min_z: 0, max_x: 1, max_y: 0, max_z: 0, step: 1,
+    });
+    assert.deepEqual(acrossRead.samples.map(sample => sample.state), ["minecraft:oak_log[axis=x]", "minecraft:red_wool"]);
+    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen, admin purge, and async snapshots across two chunks.");
 } finally {
     await stop(mcp);
     for (const state of servers) {

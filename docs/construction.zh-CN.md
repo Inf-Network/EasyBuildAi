@@ -138,20 +138,23 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 
 `columns` 返回每列的 `x`、`z` 和从低到高的 `runs`。每项是 `[数量, 方块状态]`，从响应中的 `min_y` 开始，每个样本按 `step` 前进。例如 `min_y: 0`、`step: 1` 和 `runs: [[2, "minecraft:stone"], [3, "minecraft:air"]]` 表示 Y=0–1 是石头，Y=2–4 是空气。
 
-只允许已配对、在线且有 `easybuildai.command.status` 权限的活动会话所有者读取。服务器只读取已加载区块，如遇未加载区块，请靠近相应区域后重试。读取不会写入世界、创建施工任务或延长会话保留期。读取可能跨多个 tick，方块在此期间可能被修改。
+只允许已配对、在线且有 `easybuildai.command.status` 权限的活动会话所有者读取。服务器只读取已加载区块，如遇未加载区块，请靠近相应区域后重试。读取不会写入世界、创建施工任务或延长会话保留期。主线程分 tick 捕获已加载区块的只读快照。逐方块扫描、高度计算和结果编码在独立后台线程完成。各区块可能在不同 tick 捕获，结果不保证来自同一个时刻。
 
 服务器在 `config.yml` 的 `world-read` 中配置上限，同一时间只处理一次读取。
 
 | 设置 | 默认值 | 含义 |
 | --- | ---: | --- |
-| `max-volume` | 65536 | 请求闭区间的最大体积，含未采样方块。 |
-| `max-samples` | 4096 | 高度图的最大列数，或逐方块格式的最大采样数。 |
-| `max-column-samples` | 16384 | 列压缩格式编码前的最大方块采样数。 |
+| `max-volume` | 262144 | 请求闭区间的最大体积，含未采样方块。 |
+| `max-samples` | 16384 | 高度图的最大列数，或逐方块格式的最大采样数。 |
+| `max-column-samples` | 65536 | 列压缩格式编码前的最大方块采样数。 |
+| `max-chunks` | 128 | 单次读取最多捕获的区块数，只统计实际采样的区块。 |
 | `min-step` | 1 | 允许的最小步长，增大可降低读取密度。 |
-| `max-response-bytes` | 1048576 | 单次读取的 JSON 响应大小限制。 |
-| `interval-millis` | 2000 | 同一玩家两次受理读取之间的最短时间。 |
-| `blocks-per-tick` | 256 | 每 tick 最多读取的方块数。 |
-| `tick-budget-millis` | 2 | 单 tick 的读取时间预算。 |
+| `max-response-bytes` | 2097152 | 单次读取的 JSON 响应大小限制。 |
+| `interval-millis` | 500 | 同一玩家两次受理读取之间的最短时间。 |
+| `chunks-per-tick` | 1 | 主线程每 tick 最多捕获的区块快照数。 |
+| `tick-budget-millis` | 2 | 捕获快照后若已达到时间预算，剩余区块留到下个 tick。单个快照由 Spigot 同步捕获，不能在中间暂停。 |
+
+已有的 `world-read` 配置值会覆盖新默认值。原 `world-read.blocks-per-tick` 已由 `chunks-per-tick` 替代，施工使用的 `build.blocks-per-tick` 仍有效。
 
 ## 复跑 P5 跨服联调
 
