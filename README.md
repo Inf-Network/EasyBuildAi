@@ -23,7 +23,7 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 `run/eula.txt`，然后再次运行。在控制台输入 `stop` 可关闭服务端。
 从旧版升级时，先备份 `run/` 中需要保留的世界。
 
-测试选区时，把 WorldEdit 7.4.2 Bukkit 版放入 `run/plugins/`。测试 P1 配对时，
+测试选区时，把 WorldEdit 或 FAWE 的服务端插件放入 `run/plugins/`。测试 P1 配对时，
 在首次启动生成的 `run/plugins/EasyBuildAi/config.yml` 配置 HTTPS 入口，见下方 MCP 说明。
 
 ## 命令与权限
@@ -55,12 +55,16 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 
 ## 读取 WorldEdit 选区
 
-在同一台服务端安装 [WorldEdit 7.4.2 Bukkit 版](https://modrinth.com/plugin/worldedit/version/p8T2aZ8U)。
+在同一台服务端安装 WorldEdit 或 FastAsyncWorldEdit（FAWE），二选一。已在 Paper 1.21.11
+分别实测 WorldEdit 7.4.2 Bukkit 版和 FAWE 2.16.3 Paper 版。两者均通过选区读取、开工、扩区、
+普通方块施工、带 NBT 的方块实体写入和任务回滚测试。其他 WorldEdit 分支如果提供兼容的 API，
+也可能可用，目前尚未测试。
+
 用 `//wand` 或 `//pos1` 与 `//pos2` 建立选区，然后执行 `/ebai selection`。命令显示选区所在世界、
 包围盒坐标和尺寸，以及 WorldEdit 报告的选区体积。对于非长方体选区，包围盒仍是外围长方体。
 命令读取的是你在 WorldEdit 中保存的选区，切换世界后也会显示选区原本所在的世界。
 
-WorldEdit 是可选依赖。未安装或未启用时，选区命令会提示原因，版本命令仍可使用。
+WorldEdit API 是可选依赖，由 WorldEdit 或兼容分支提供。服务端未启用兼容插件时，选区命令会提示原因，版本命令仍可使用。
 
 ## 依赖与开发
 
@@ -68,7 +72,7 @@ WorldEdit 是可选依赖。未安装或未启用时，选区命令会提示原�
 `com.github.zrll12:CommandSystem:1.0`，使用其注解注册方式。
 按[上游要求](https://github.com/zrll12/CommandSystem/tree/1.0)，产物包含 Kotlin 标准库、
 反射库和 Brigadier；CommandSystem 与 Brigadier 重定位到插件内部包以避免冲突。
-Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 插件提供。
+Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 或兼容插件提供。
 
 协作、提交和分支规范见 [AGENTS.md](AGENTS.md)。
 
