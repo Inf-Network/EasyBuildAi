@@ -192,6 +192,10 @@ async function pair(state, client, tool) {
     });
     assert.equal((await state.pair).status, "pending");
     await message(client, /(配对成功)/, () => client.bot.chat(result));
+    await message(client, /(EasyBuildAi 连接完成)/, () => {
+        state.connection = tool("pair_status", { server: state.url });
+    });
+    assert.equal((await state.connection).status, "connected");
 }
 async function select(client) {
     await message(client, /(First position set|worldedit\.selection\.cuboid\.explain\.primary)/i, () => client.bot.chat("//pos1 0,80,0"));
@@ -441,7 +445,7 @@ try {
     const retry = await tool("retry_request", { work_ref: refA, request_id: original.request });
     assert.equal(retry.task_id, original.task_id);
     assert.notEqual(a.received.at(-1).nonce, original.nonce);
-    const recovered = await tool("resume_session", { server: a.url, uuid: first });
+    const recovered = await tool("use_session", { server: a.url, uuid: first, mode: "resume" });
     assert.equal(recovered.tasks.length, 1);
     assert.equal(recovered.tasks[0].id, original.task_id);
     assert.equal(recovered.tasks[0].state, "COMPLETED");
@@ -473,7 +477,7 @@ try {
     const finishB = await statusAction(two, second, /(状态：活跃)/, "finish");
     await message(two, /(施工已结束，选区已释放)/, () => two.bot.chat(finishB));
     assert.equal((await tool("status", { work_ref: refB })).session.state, "CLOSED");
-    await tool("resume_session", { server: b.url, uuid: second }, true);
+    await tool("use_session", { server: b.url, uuid: second, mode: "resume" }, true);
     const reopenB = await statusAction(two, second, /(状态：已结束)/, "reopen");
     const overlap = await message(two, new RegExp("施工会话 (" + uuidPattern + ")"), () => two.bot.chat("/ebai start"));
     await message(two, /(原选区与其他活动施工会话重叠)/, () => two.bot.chat(reopenB));
@@ -494,7 +498,7 @@ try {
     await pair(a, other, tool);
     assert.deepEqual((await tool("list_sessions", { server: a.url })).sessions, []);
     await tool("use_session", { server: a.url, uuid: first }, true);
-    await tool("resume_session", { server: a.url, uuid: first }, true);
+    await tool("use_session", { server: a.url, uuid: first, mode: "resume" }, true);
     one.bot.quit();
     assert.equal((await tool("status", { work_ref: refB })).tasks.length, 1);
     const terrainStart = b.logs.length;
@@ -514,7 +518,7 @@ try {
     await message(two, /(Second position set|worldedit\.selection\.cuboid\.explain\.secondary)/i, () => two.bot.chat("//pos2 20,82,0"));
     await message(two, /(施工范围已扩展，原点不变)/, () => two.bot.chat("/ebai expand " + acrossChunks));
     await message(two, /(施工范围已扩展，原点不变)/, () => two.bot.chat("/ebai expand " + acrossChunks + " west 1"));
-    const expanded = await tool("session", { work_ref: acrossWork.work_ref });
+    const expanded = await tool("status", { work_ref: acrossWork.work_ref });
     assert.deepEqual(expanded.world_origin, [15, 80, 0]);
     assert.deepEqual(expanded.relative_bounds, { min: [-1, 0, 0], max: [5, 2, 0] });
     assert.deepEqual(expanded.relative_regions, [
@@ -540,7 +544,7 @@ try {
     await two.bot.look(0, Math.PI / 2);
     await two.bot.waitForTicks(2);
     await message(two, /(施工范围已扩展，原点不变)/, () => two.bot.chat("/ebai expand " + acrossChunks + " 2"));
-    const lookedUp = await tool("session", { work_ref: acrossWork.work_ref });
+    const lookedUp = await tool("status", { work_ref: acrossWork.work_ref });
     assert.deepEqual(lookedUp.world_origin, [15, 80, 0]);
     assert.deepEqual(lookedUp.relative_bounds, { min: [-1, 0, 0], max: [5, 4, 0] });
     const ref = acrossWork.work_ref;

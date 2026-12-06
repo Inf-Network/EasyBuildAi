@@ -75,10 +75,10 @@ export function registerConstruction(mcp: McpServer) {
         "use_session",
         {
             description:
-                "Select an explicit server and session UUID from the in-game prompt. Returns an independent persistent work_ref; never chooses a recent session.",
-            inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid() }),
+                "Bind an explicit server and session UUID and return a persistent work_ref, approved regions, plans and tasks. Set mode=resume to recover an active session; this never starts or repeats work.",
+            inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid(), mode: z.enum(["bind", "resume"]).optional() }),
         },
-        ({ server, uuid }) => wrap(() => useSession(server, uuid)),
+        ({ server, uuid, mode }) => wrap(() => useSession(server, uuid, mode === "resume")),
     );
     mcp.registerTool("set_requirement", {
         description: "Persist the player's explicitly supplied original building request, or an explicit change, for recovery. Never infer missing chat text.",
@@ -88,10 +88,6 @@ export function registerConstruction(mcp: McpServer) {
         description: "List accessible active sessions on an explicit server. Ask the player to choose when multiple candidates exist; never select the most recent.",
         inputSchema: z.object({ server: z.url().max(512) }),
     }, ({ server }) => wrap(() => listSessions(server)));
-    mcp.registerTool("resume_session", {
-        description: "Recover an explicit original session and durable plans/tasks after reconnect. Does not execute or restart tasks. Carry the returned work_ref on subsequent calls.",
-        inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid() }),
-    }, ({ server, uuid }) => wrap(() => useSession(server, uuid, true)));
     const readBounds = z.object({
         work_ref: z.uuid(),
         min_x: sessionCoordinate, min_y: sessionCoordinate, min_z: sessionCoordinate,
@@ -110,7 +106,7 @@ export function registerConstruction(mcp: McpServer) {
         "plan",
         {
             description:
-                "Submit a complete version-1 block plan using fixed-origin relative coordinates, which may be negative. Call session for the current relative_regions; every block must belong to at least one approved region. Supported block entities can carry optional nbt as a SNBT compound string; this needs server permission. Explicit air clears blocks; omitted coordinates stay untouched. Returns plan_id, no world writes.",
+                "Submit a complete version-1 block plan using fixed-origin relative coordinates, which may be negative. Call status for the current relative_regions; every block must belong to at least one approved region. Supported block entities can carry optional nbt as a SNBT compound string; this needs server permission. Explicit air clears blocks; omitted coordinates stay untouched. Returns plan_id, no world writes.",
             inputSchema: z.object({ work_ref: z.uuid(), plan: planSchema }),
         },
         ({ work_ref, plan }) =>
@@ -138,7 +134,6 @@ export function registerConstruction(mcp: McpServer) {
     );
     for (const action of [
         "status",
-        "session",
         "history",
         "commit",
     ] as const) {
@@ -148,9 +143,9 @@ export function registerConstruction(mcp: McpServer) {
                 description:
                     action === "commit"
                         ? "Save checkpoint when no construction or restoration tasks are pending; returns commit_id."
-                        : action === "session"
-                            ? "Query the current approved relative_regions for work_ref before planning or after expansion. The world_origin is fixed and relative coordinates may be negative. relative_bounds is only the outer box; gaps between regions are not approved."
-                            : `Read ${action} for explicit work_ref. status reports durable progress and conflicts.`,
+                        : action === "status"
+                            ? "Read current approved relative_regions and durable task progress and conflicts for work_ref. Check before planning or after expansion. The world_origin is fixed; relative_bounds is only the outer box and gaps are not approved."
+                            : "Read saved checkpoints for work_ref.",
                 inputSchema: z.object({
                     work_ref: z.uuid(),
                     message: z.string().max(256).optional(),

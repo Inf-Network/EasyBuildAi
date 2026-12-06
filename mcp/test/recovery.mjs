@@ -45,7 +45,7 @@ test('recovery keeps independent targets across process restart and never writes
         assert.equal(recovered.session.id,first);
         assert.equal(recovered.tasks[0].cursor,4);
         assert.equal(recovered.plans[0].id,'existing');
-        assert(calls.every(([,action])=>['session','resume_session','list_sessions','status'].includes(action)));
+        assert.deepEqual(calls.map(([, action]) => action), ['status', 'resume_session', 'list_sessions', 'status']);
         await assert.rejects(run(`${imports} await operation('missing',{action:'execute'});`));
     } finally {
         server.closeAllConnections(); await new Promise(r=>server.close(r));

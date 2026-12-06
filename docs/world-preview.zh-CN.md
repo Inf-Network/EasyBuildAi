@@ -5,7 +5,7 @@ WebSocket 路由转发到 `127.0.0.1:20383/v1/preview`，保留 HTTP Upgrade。�
 本地回环测试可用 WS。其余 `/v1/` 路由继续使用原配对端口。预览端口可用 `world-preview.port`
 调整。客户端使用同一分支构建的 MCP 和 Node.js 24 或更高版本。
 
-在线工程所有者需要配对和 `easybuildai.preview` 权限。`use_session` 或 `resume_session` 在后台预热，
+在线工程所有者需要配对和 `easybuildai.preview` 权限。`use_session` 在绑定或恢复时启动后台预热，
 `preview_status` 显示已就绪和总区块段数量，`preview_stop` 关闭订阅并释放缓存。`render_world` 返回
 384 × 288 的方块示意 PNG。省略相机时按工程边界取景，也可以指定相对工程原点的
 `camera.position`、`camera.target` 和垂直视角 `camera.fov`。`simulated_plan` 用显式给出的方块状态

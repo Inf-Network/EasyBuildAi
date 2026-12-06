@@ -53,7 +53,7 @@ export async function listSessions(server: string) {
     const work = await target(server, "00000000-0000-0000-0000-000000000000");
     return {
         ...(await send(work, randomUUID(), JSON.stringify({ action: "list_sessions" }))),
-        next: "Ask the player to select a UUID, then call resume_session. Never choose the most recent session.",
+        next: "Ask the player to select a UUID, then call use_session with mode=resume. Never choose the most recent session.",
     };
 }
 export async function readWork(ref: string): Promise<Work> {
@@ -91,7 +91,7 @@ export async function useSession(server: string, session: string, resume = false
     const snapshot = await send(
         work,
         randomUUID(),
-        JSON.stringify({ action: resume ? "resume_session" : "session" }),
+        JSON.stringify({ action: resume ? "resume_session" : "status" }),
     );
     const work_ref = randomUUID();
     await save(join(root, work_ref + ".work"), work);
@@ -99,7 +99,7 @@ export async function useSession(server: string, session: string, resume = false
     return {
         work_ref,
         ...snapshot,
-        next: "Carry work_ref on all subsequent calls. Query session for the current relative_regions before planning. Check existing plans and task progress before submitting or executing; never repeat existing work. " + worldReadGuidance,
+        next: "Carry work_ref on all subsequent calls. Query status for the current relative_regions before planning. Check existing plans and task progress before submitting or executing; never repeat existing work. " + worldReadGuidance,
     };
 }
 async function send(work: Work, request: string, raw: string) {

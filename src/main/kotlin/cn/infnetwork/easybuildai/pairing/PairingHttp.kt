@@ -67,7 +67,7 @@ internal class PairingHttp @JvmOverloads constructor(
                 val action = path.substringAfterLast('/')
                 val result = service.authenticate(fields[0], fields[1], action)
                     ?: return exchange.reply(403, "denied")
-                if (action == "connect") onConnect(result.player)
+                if (result.status == "connected") onConnect(result.player)
                 exchange.reply(200, result.status)
             }
             else -> exchange.reply(404, "missing")
