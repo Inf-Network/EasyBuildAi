@@ -33,6 +33,7 @@ internal class BuildRuntime(
     private val world = BukkitWorldAccess(plugin, limits)
     private val compiler = PlanCompiler(plugin.config.getInt("build.max-plan-blocks", 32768), plugin.config.getInt("build.max-plan-chunks", 64))
     private var reading: CompletableFuture<JsonObject>? = null
+    fun previewCanCapture() = reading == null && !engine.hasWork()
     private var readTimer: BukkitTask? = null
     private val nextRead = mutableMapOf<UUID, Long>()
     private var authorizedNbtTask: UUID? = null
@@ -210,8 +211,12 @@ internal class BuildRuntime(
                     require(service.binding(actor) == credential) { "配对已变化" }
                     val session = requireNotNull(store.find(sessionId))
                     return when (action) {
-                        "session", "status" -> operations.status(sessionId)
-                        "resume_session" -> operations.resume(actor, sessionId)
+                        "session", "status" -> operations.status(sessionId).apply {
+                            if (plugin.config.getBoolean("world-preview.enabled")) addProperty("world_preview", true)
+                        }
+                        "resume_session" -> operations.resume(actor, sessionId).apply {
+                            if (plugin.config.getBoolean("world-preview.enabled")) addProperty("world_preview", true)
+                        }
                         "history" -> JsonObject().apply { add("commits", BuildDatabase.json.toJsonTree(operations.history(sessionId).map {
                             JsonObject().apply { addProperty("id", it.id.toString()); addProperty("parent", it.parent?.toString()); addProperty("author", it.author.toString()); addProperty("time", it.time); addProperty("message", it.message) }
                         })) }

@@ -54,7 +54,7 @@ internal class PairingHttp @JvmOverloads constructor(
                 exchange.reply(200, result.player.toString())
             }
             "/v1/challenge" -> {
-                if (fields.size != 3 || fields[2] !in setOf("connect", "status", "build")) {
+                if (fields.size != 3 || fields[2] !in setOf("connect", "status", "build", "preview")) {
                     return exchange.reply(400, "invalid")
                 }
                 val player = uuid(fields[0]) ?: return exchange.reply(400, "invalid")
@@ -67,7 +67,7 @@ internal class PairingHttp @JvmOverloads constructor(
                 val action = path.substringAfterLast('/')
                 val result = service.authenticate(fields[0], fields[1], action)
                     ?: return exchange.reply(403, "denied")
-                if (action == "connect") onConnect(result.player)
+                if (result.status == "connected") onConnect(result.player)
                 exchange.reply(200, result.status)
             }
             else -> exchange.reply(404, "missing")

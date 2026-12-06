@@ -25,6 +25,7 @@ internal class BuildEngine(
     private var afterIo: (() -> Unit)? = null
     private var stopped = false
     init { require(maxBlocks in 1..4096 && budgetNanos > 0) }
+    fun hasWork() = task != null
 
     fun recover() = store.db.transaction {
         store.db.list("task", BuildTask::class.java).filter { it.busy() }.forEach {

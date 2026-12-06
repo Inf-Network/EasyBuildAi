@@ -87,7 +87,7 @@ try {
     assert.match(initialized.instructions, /call read_heightmap first/);
     assert.match(initialized.instructions, /read_blocks with format: "columns"/);
     mcp.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-    assert.deepEqual((await call("tools/list", {})).tools.map((tool) => tool.name).sort(), ["commit", "connect", "execute", "export", "history", "list_sessions", "pair", "pair_status", "plan", "plan_recipe", "read_blocks", "read_heightmap", "restore", "resume_session", "retry_request", "rollback", "session", "set_requirement", "status", "use_session"]);
+    assert.deepEqual((await call("tools/list", {})).tools.map((tool) => tool.name).sort(), ["commit", "execute", "export", "history", "list_sessions", "pair", "pair_status", "plan", "plan_recipe", "preview_refresh", "preview_status", "preview_stop", "read_blocks", "read_heightmap", "render_world", "restore", "retry_request", "rollback", "set_requirement", "status", "use_session"]);
     async function tool(name, args, expected) {
         const result = await call("tools/call", { name, arguments: args });
         assert.deepEqual(result.structuredContent, { status: expected });
@@ -102,14 +102,13 @@ try {
         await tool("pair", { ...args, code }, "pending");
         await tool("pair", { ...args, code }, "failed");
         await tool("pair_status", args, "pending");
-        await tool("connect", args, "failed");
         assert.equal(await server.command("wrong-player"), "false");
         assert.equal(await server.command("confirm"), "true");
         assert.equal(await server.command("persisted"), "true");
-        await tool("connect", args, "connected");
+        await tool("pair_status", args, "connected");
     }
 
-    await tool("connect", { server: "http://example.com:20382" }, "failed");
+    await tool("pair_status", { server: "http://example.com:20382" }, "failed");
 
     const privateKey = createPrivateKey(await readFile(join(temp, ".easybuildai", "identity.pem")));
     const publicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64url");
@@ -141,7 +140,7 @@ try {
     const revoked = await challenge(first);
     await first.command("revoke");
     assert.equal((await post(first, "/v1/connect", revoked, proof(first, revoked))).status, 403);
-    await tool("connect", { server: second.address }, "connected");
+    await tool("pair_status", { server: second.address }, "connected");
     console.log("P1 integration: MCP stdio, two HTTPS servers and local HTTP, pairing, persistence, expiration and replay checks passed");
 } finally {
     await Promise.all(children.map((child) => {

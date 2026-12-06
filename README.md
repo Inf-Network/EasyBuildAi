@@ -8,7 +8,7 @@
 ./gradlew clean check shadowJar
 ```
 
-Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-1.0.0.jar`
+Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-1.1.0.jar`
 放入服务端 `plugins/` 后重启服务器。`-plain.jar` 不包含运行依赖，不能用于安装。`-api.jar` 仅供第三方插件编译依赖，也不用于安装。
 
 ## 本地开发服
@@ -86,14 +86,14 @@ EasyBuildAi 首次启用时自动生成并保存自己的 `server-id`，即使�
 在运行 AI 客户端的电脑上安装 Node.js 24 或更高版本。在客户端添加 stdio MCP 服务器，命令为 `npx`，参数如下：
 
 ```json
-["--yes", "@infnetwork/easybuildai-mcp@1.0.0"]
+["--yes", "@infnetwork/easybuildai-mcp@1.1.0"]
 ```
 
 从源码运行时，在仓库根目录执行 `npm ci --prefix mcp && npm run build --prefix mcp`，
 然后用 `node <EasyBuildAi 的绝对路径>/mcp/dist/index.js` 启动。
 在游戏中执行 `/ebai help` 可直接查看并复制当前服务器的连接地址。把配对指引交给 AI 后，
 回游戏点击确认。AI 可用 `pair_status` 查看确认结果，
-也可以用 `connect` 额外测试连通性。第一次测试成功后，在线玩家会收到连接完成提示。
+`pair_status` 同时验证连通性。首次确认连接成功后，在线玩家会收到连接完成提示。
 连接指引和配对命令使用 `easybuildai.command.pair` 权限，默认开放给所有玩家。玩家可用 `/ebai key revoke`
 撤销本服绑定。撤销之后，原公钥的未使用挑战也不能继续认证。
 
@@ -111,7 +111,7 @@ P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP
 
 完成配对后，在**当前世界**使用 WorldEdit 的长方体选区（`//sel cuboid`），用 `//pos1` 和
 `//pos2` 标记范围，然后执行 `/ebai start`。玩家留在原世界。所有审批通过且会话保存成功后，
-点击「复制开工提示词」，在末尾补充建造需求。AI 绑定会话后用 MCP 的 `session` 查询当前范围。首次选区最小角对应固定的 `(0, 0, 0)`，之后可以用 `/ebai expand` 扩展原工程。
+点击「复制开工提示词」，在末尾补充建造需求。AI 绑定会话后用 MCP 的 `status` 查询当前范围。首次选区最小角对应固定的 `(0, 0, 0)`，之后可以用 `/ebai expand` 扩展原工程。
 
 默认单边上限为 256、体积上限为 1,000,000 方块，可在 `config.yml` 的 `session.max-axis`
 和 `session.max-volume` 调整。必须位于世界高度、Minecraft 坐标限制和当前世界边界内；
@@ -139,7 +139,7 @@ ServicesManager 注册，不应在正式服启用。多服务顺序和拒绝后�
 
 ## P3：实时施工、回溯与会话管理
 
-已提供 `list_sessions`、`resume_session`、`set_requirement`、`use_session`、`plan_recipe`、`plan`、`execute`、`status`、`commit`、`history`、
+已提供 `list_sessions`、`set_requirement`、`use_session`、`plan_recipe`、`plan`、`execute`、`status`、`commit`、`history`、
 `restore`、`rollback`、`retry_request` 和独立 `export` 工具。本地执行
 `npm ci --prefix mcp && npm run build --prefix mcp` 后重启 MCP 进程加载新增工具。
 
@@ -157,3 +157,8 @@ ServicesManager 注册，不应在正式服启用。多服务顺序和拒绝后�
 `./gradlew postgresIntegration constructionIntegration`。隔离 Paper 实服烟测入口为
 `mcp/test/paper-smoke.py --help`，需要已接受的 EULA、本地测试 PostgreSQL、Paper 1.21.11、
 WorldEdit 7.4.2 和缓存依赖；只修改临时测试世界。
+
+## P7：MCP 世界预览
+
+服务端可选启用 `world-preview.enabled`。MCP 在绑定活动工程后预热方块缓存，用 `render_world`
+选择相机和渲染 PNG。配置、权限、部署和性能数据见 [P7 世界预览](docs/world-preview.zh-CN.md)。

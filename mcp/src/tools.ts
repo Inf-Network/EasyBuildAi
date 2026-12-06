@@ -3,6 +3,8 @@ import { z } from "zod/v4";
 import { generate, planSchema, sessionCoordinate } from "./recipe.js";
 import { operation, retryRequest, useSession, listSessions } from "./construction.js";
 import { exportBuild } from "./export.js";
+import { previewFor, refreshPreview, stopPreview, type View } from "./preview.js";
+import { renderWorld } from "./preview-render.js";
 
 const wrap = async (fn: () => Promise<unknown>) => {
     try {
@@ -27,14 +29,56 @@ const wrap = async (fn: () => Promise<unknown>) => {
     }
 };
 export function registerConstruction(mcp: McpServer) {
+    const previewRef = z.object({ work_ref: z.uuid() });
+    const coordinate = z.number().min(-120_000_000).max(120_000_000);
+    const position = z.tuple([coordinate, coordinate, coordinate]);
+    const coverage = (view: View) => ({ ready_sections: view.sections.size - view.refreshing.size,
+        total_sections: view.total, sequence: view.sequence, compressed_bytes: view.received });
+    const previewStatus = async (work_ref: string) => {
+        const { socket, view } = await previewFor(work_ref);
+        if (socket.readyState !== WebSocket.OPEN) throw Error("Preview disconnected; retry to resubscribe");
+        return { view, status: coverage(view) };
+    };
+    mcp.registerTool("preview_status", {
+        description: "Check live preview coverage for a construction session. Opens or reconnects the background subscription as needed.",
+        inputSchema: previewRef,
+    }, ({ work_ref }) => wrap(async () => (await previewStatus(work_ref)).status));
+    mcp.registerTool("preview_stop", {
+        description: "Close the live preview subscription and release its local memory.", inputSchema: previewRef,
+    }, ({ work_ref }) => wrap(async () => { await stopPreview(work_ref); return { stopped: true }; }));
+    mcp.registerTool("preview_refresh", {
+        description: "Discard cached world data and start a fresh preview subscription for this session. Use after WorldEdit or other changes that did not reach the cache. Poll preview_status for coverage. Only loaded chunks are captured.",
+        inputSchema: previewRef,
+    }, ({ work_ref }) => wrap(async () => {
+        const { view } = await refreshPreview(work_ref);
+        return { ...coverage(view), refreshing: view.sections.size < view.total };
+    }));
+    mcp.registerTool("render_world", {
+        description: "Render the in-memory snapshot as a voxel PNG. Coordinates are relative to the session origin. Optional simulated blocks show local AI construction, rollback, or restore predictions and do not change the world. Missing sections are not verified air.",
+        inputSchema: previewRef.extend({
+            camera: z.object({ position, target: position, fov: z.number().min(15).max(100).default(45) }).optional(),
+            simulated_plan: planSchema.optional(),
+        }),
+    }, async ({ work_ref, camera, simulated_plan }) => {
+        try {
+            const { view, status } = await previewStatus(work_ref);
+            if (!view.sections.size) throw Error("Preview is still warming up; poll preview_status");
+            const rendered = renderWorld(view, camera, simulated_plan?.blocks);
+            const metadata = { ...status, camera: rendered.camera, simulated_blocks: simulated_plan?.blocks.length ?? 0 };
+            return { structuredContent: metadata, content: [
+                { type: "text" as const, text: JSON.stringify(metadata) },
+                { type: "image" as const, mimeType: "image/png", data: rendered.image.toString("base64") },
+            ] };
+        } catch (error) { return wrap(async () => { throw error; }); }
+    });
     mcp.registerTool(
         "use_session",
         {
             description:
-                "Select an explicit server and session UUID from the in-game prompt. Returns an independent persistent work_ref; never chooses a recent session.",
-            inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid() }),
+                "Bind an explicit server and session UUID and return a persistent work_ref, approved regions, plans and tasks. Set mode=resume to recover an active session; this never starts or repeats work.",
+            inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid(), mode: z.enum(["bind", "resume"]).optional() }),
         },
-        ({ server, uuid }) => wrap(() => useSession(server, uuid)),
+        ({ server, uuid, mode }) => wrap(() => useSession(server, uuid, mode === "resume")),
     );
     mcp.registerTool("set_requirement", {
         description: "Persist the player's explicitly supplied original building request, or an explicit change, for recovery. Never infer missing chat text.",
@@ -44,10 +88,6 @@ export function registerConstruction(mcp: McpServer) {
         description: "List accessible active sessions on an explicit server. Ask the player to choose when multiple candidates exist; never select the most recent.",
         inputSchema: z.object({ server: z.url().max(512) }),
     }, ({ server }) => wrap(() => listSessions(server)));
-    mcp.registerTool("resume_session", {
-        description: "Recover an explicit original session and durable plans/tasks after reconnect. Does not execute or restart tasks. Carry the returned work_ref on subsequent calls.",
-        inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid() }),
-    }, ({ server, uuid }) => wrap(() => useSession(server, uuid, true)));
     const readBounds = z.object({
         work_ref: z.uuid(),
         min_x: sessionCoordinate, min_y: sessionCoordinate, min_z: sessionCoordinate,
@@ -66,7 +106,7 @@ export function registerConstruction(mcp: McpServer) {
         "plan",
         {
             description:
-                "Submit a complete version-1 block plan using fixed-origin relative coordinates, which may be negative. Call session for the current relative_regions; every block must belong to at least one approved region. Supported block entities can carry optional nbt as a SNBT compound string; this needs server permission. Explicit air clears blocks; omitted coordinates stay untouched. Returns plan_id, no world writes.",
+                "Submit a complete version-1 block plan using fixed-origin relative coordinates, which may be negative. Call status for the current relative_regions; every block must belong to at least one approved region. Supported block entities can carry optional nbt as a SNBT compound string; this needs server permission. Explicit air clears blocks; omitted coordinates stay untouched. Returns plan_id, no world writes.",
             inputSchema: z.object({ work_ref: z.uuid(), plan: planSchema }),
         },
         ({ work_ref, plan }) =>
@@ -94,7 +134,6 @@ export function registerConstruction(mcp: McpServer) {
     );
     for (const action of [
         "status",
-        "session",
         "history",
         "commit",
     ] as const) {
@@ -104,9 +143,9 @@ export function registerConstruction(mcp: McpServer) {
                 description:
                     action === "commit"
                         ? "Save checkpoint when no construction or restoration tasks are pending; returns commit_id."
-                        : action === "session"
-                            ? "Query the current approved relative_regions for work_ref before planning or after expansion. The world_origin is fixed and relative coordinates may be negative. relative_bounds is only the outer box; gaps between regions are not approved."
-                            : `Read ${action} for explicit work_ref. status reports durable progress and conflicts.`,
+                        : action === "status"
+                            ? "Read current approved relative_regions and durable task progress and conflicts for work_ref. Check before planning or after expansion. The world_origin is fixed; relative_bounds is only the outer box and gaps are not approved."
+                            : "Read saved checkpoints for work_ref.",
                 inputSchema: z.object({
                     work_ref: z.uuid(),
                     message: z.string().max(256).optional(),

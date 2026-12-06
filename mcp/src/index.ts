@@ -80,24 +80,21 @@ serveStdio(() => {
         return "pending";
     }));
 
-    for (const action of ["status", "connect"] as const) {
-        mcp.registerTool(action === "status" ? "pair_status" : "connect", {
-            description: action === "status" ? "Check whether the player confirmed pairing."
-                : "Optional authenticated connectivity test for a paired server.",
-            inputSchema: z.object({ server: serverAddress }),
-            outputSchema: z.object({ status }),
-        }, ({ server }) => result(async () => {
-            const address = base(server);
-            const id = uuid.parse(await request(address, "/v1/info"));
-            const player = await binding(id + "|" + address);
-            if (!player) return "not_paired";
-            const key = await identity();
-            const nonce = token.parse(await request(address, "/v1/challenge", [player, key.keyId, action]));
-            const route = "/v1/" + action;
-            const proof = key.proof(id, address, player, key.keyId, action, "POST", route, nonce);
-            return status.parse(await request(address, route, [nonce, proof]));
-        }));
-    }
+    mcp.registerTool("pair_status", {
+        description: "Check whether the player confirmed pairing and verify connectivity to the paired server.",
+        inputSchema: z.object({ server: serverAddress }),
+        outputSchema: z.object({ status }),
+    }, ({ server }) => result(async () => {
+        const address = base(server);
+        const id = uuid.parse(await request(address, "/v1/info"));
+        const player = await binding(id + "|" + address);
+        if (!player) return "not_paired";
+        const key = await identity();
+        const nonce = token.parse(await request(address, "/v1/challenge", [player, key.keyId, "status"]));
+        const route = "/v1/status";
+        const proof = key.proof(id, address, player, key.keyId, "status", "POST", route, nonce);
+        return status.parse(await request(address, route, [nonce, proof]));
+    }));
     registerConstruction(mcp);
     return mcp;
 });

@@ -5,6 +5,7 @@ import cc.vastsea.zrll.commandSystem.CommandSystem
 import cn.infnetwork.easybuildai.storage.DatabaseHelper
 import cn.infnetwork.easybuildai.construction.BuildDatabase
 import cn.infnetwork.easybuildai.construction.BuildRuntime
+import cn.infnetwork.easybuildai.construction.WorldPreview
 import cn.infnetwork.easybuildai.command.BuildArguments
 import cn.infnetwork.easybuildai.command.BuildCommands
 import cn.infnetwork.easybuildai.command.NameAnvil
@@ -42,6 +43,7 @@ class EasyBuildAiPlugin : JavaPlugin() {
     private var nameAnvil: NameAnvil? = null
     private var sessionCommands: SessionCommands? = null
     private var buildRuntime: BuildRuntime? = null
+    private var worldPreview: WorldPreview? = null
     private var sessionStore: SessionStore? = null
 
     override fun onEnable() {
@@ -81,6 +83,9 @@ class EasyBuildAiPlugin : JavaPlugin() {
         val limits = RegionLimits(config.getLong("session.max-axis", 256), config.getLong("session.max-volume", 1000000))
         val runtime = BuildRuntime(this, store, pairing, approvalService, limits)
         buildRuntime = runtime
+        if (pairing != null && config.getBoolean("world-preview.enabled")) {
+            worldPreview = WorldPreview(this, runtime, pairing)
+        }
         listOf(SessionRef::class.java, CommitRef::class.java, TaskRef::class.java, FreeText::class.java).forEach {
             commands.registerArgumentResolver(BuildArguments(store, it))
         }
@@ -108,6 +113,7 @@ class EasyBuildAiPlugin : JavaPlugin() {
         nameAnvil?.closeAll()
         restorePreview?.closeAll()
         sessionCommands?.close()
+        worldPreview?.close()
         pairingHttp?.close()
         buildRuntime?.close() ?: sessionStore?.close()
         approvals?.close()
