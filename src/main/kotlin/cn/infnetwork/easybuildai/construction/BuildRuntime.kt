@@ -73,6 +73,7 @@ internal class BuildRuntime(
     private fun permissionFor(action: String) = when (action) {
         "session", "status", "history", "resume_session", "read_heightmap", "read_blocks" -> "easybuildai.command.status"
         "commit" -> "easybuildai.command.commit"
+        "reopen" -> "easybuildai.command.reopen"
         "restore", "rollback" -> "easybuildai.command.restore"
         else -> "easybuildai.command.build"
     }
@@ -240,6 +241,35 @@ internal class BuildRuntime(
         reading = result
         result
     }.thenCompose { it }
+
+    fun finish(actor: UUID, id: UUID): CompletableFuture<String> = onMain {
+        val player = requireNotNull(Bukkit.getPlayer(actor)) { "玩家需要在线" }
+        require(player.hasPermission("easybuildai.command.finish")) { "缺少操作权限" }
+    }.thenCompose { onIo { operations.finish(actor, id) } }
+
+    fun reopen(actor: UUID, id: UUID): CompletableFuture<BuildSession> = onIo {
+        operations.access(actor, id).also {
+            require(it.state == "CLOSED" && !store.busy(id)) { "只能重新开启已结束且无任务的会话" }
+            require(!store.conflicts(it.world, it.region, it.id)) { "原选区与其他活动施工会话重叠" }
+        }
+    }.thenCompose { session ->
+        onMain {
+            permission(actor, "reopen", session)
+            world.validate(session)
+            requireNotNull(pairing?.binding(actor)) to registrations()
+        }.thenCompose { (binding, services) ->
+            approvals.authorize(BuildAuthorizationRequest(actor, session.server, session.world, session.region, BuildOperation.CREATE_SESSION), services)
+                .thenCompose { decision -> onMain {
+                    require(decision.allowed()) { decision.reason().take(256).ifBlank { "审批拒绝重新开启会话" } }
+                    permission(actor, "reopen", session)
+                    require(pairing?.binding(actor) == binding && registrations() == services) { "审批期间授权或服务发生变化" }
+                    world.validate(session)
+                } }.thenCompose { onIo {
+                    require(pairing?.binding(actor) == binding) { "配对授权已变化" }
+                    operations.reopen(session)
+                } }
+        }
+    }
 
     fun delete(id: UUID, actor: UUID): CompletableFuture<Unit> = CompletableFuture.supplyAsync({
         store.db.transaction { operations.delete(id, "admin:$actor") }

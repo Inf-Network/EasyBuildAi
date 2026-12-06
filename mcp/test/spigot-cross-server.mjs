@@ -290,7 +290,27 @@ try {
     await checkBlock(b, "gold_block");
 
     await tool("commit", { work_ref: recovered.work_ref, message: "P5 A" });
-    await tool("commit", { work_ref: refB, message: "P5 B" });
+    const checkpointB = await tool("commit", { work_ref: refB, message: "P5 B" });
+    async function statusAction(client, id, state, command) {
+        const start = client.inbox.length;
+        await message(client, state, () => client.bot.chat("/ebai status " + id));
+        const action = client.inbox.slice(start).map(entry =>
+            findString(entry.json, new RegExp("(/ebai " + command + " " + id + ")"))).find(Boolean);
+        assert.equal(action, "/ebai " + command + " " + id);
+        return action;
+    }
+    const finishB = await statusAction(two, second, /(状态：活跃)/, "finish");
+    await message(two, /(施工已结束，选区已释放)/, () => two.bot.chat(finishB));
+    assert.equal((await tool("status", { work_ref: refB })).session.state, "CLOSED");
+    await tool("resume_session", { server: b.url, uuid: second }, true);
+    const reopenB = await statusAction(two, second, /(状态：已结束)/, "reopen");
+    const overlap = await message(two, new RegExp("施工会话 (" + uuidPattern + ")"), () => two.bot.chat("/ebai start"));
+    await message(two, /(原选区与其他活动施工会话重叠)/, () => two.bot.chat(reopenB));
+    await message(two, /(施工已结束，选区已释放)/, () => two.bot.chat("/ebai finish " + overlap));
+    await message(two, /(已重新开启原施工会话)/, () => two.bot.chat(reopenB));
+    assert.equal((await tool("status", { work_ref: refB })).session.state, "ACTIVE");
+    assert.equal((await tool("history", { work_ref: refB })).commits[0].id, checkpointB.commit_id);
+    await checkBlock(b, "gold_block");
 
     await message(one, /(已撤销 EasyBuildAi 配对)/, () => one.bot.chat("/ebai key revoke"));
     await tool("plan", { work_ref: refA, plan: blocks("minecraft:dirt") }, true);
@@ -302,7 +322,7 @@ try {
     await tool("resume_session", { server: a.url, uuid: first }, true);
     one.bot.quit();
     assert.equal((await tool("status", { work_ref: refB })).tasks.length, 1);
-    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload and revocation.");
+    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, and in-game finish/reopen.");
 } finally {
     await stop(mcp);
     for (const state of servers) {

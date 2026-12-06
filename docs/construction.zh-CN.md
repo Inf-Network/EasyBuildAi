@@ -13,6 +13,8 @@
 | `/ebai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name`（所有人） |
 | `/ebai name <uuid> <名称>` | 起名或改名，可包含空格，1–48 字符；名称随会话持久化 | `easybuildai.command.name`（所有人） |
 | `/ebai tp <uuid>` | 传送到自己的建筑附近；无安全落点或世界未加载时拒绝，不修改世界 | `easybuildai.command.teleport`（所有人） |
+| `/ebai finish <uuid>` | 结束自己的工程，释放选区并保留历史 | `easybuildai.command.finish`（所有人） |
+| `/ebai reopen <uuid>` | 重新审批原选区并开启原工程 | `easybuildai.command.reopen`（所有人） |
 | `/ebai commit <uuid> [说明]` | 无运行或排队任务时保存 checkpoint，返回提交 ID | `easybuildai.command.commit`（所有人） |
 | `/ebai history <uuid>` | 查看最近 20 个提交和回溯按钮；MCP history 可读全部提交 | `easybuildai.command.status`（所有人） |
 | `/ebai preview <uuid> <提交ID>` | 仅向本人显示已加载的回溯变更；不改动世界，不创建任务 | `easybuildai.command.restore`（所有人） |
@@ -107,10 +109,10 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 须先回滚对应任务，再保存 checkpoint 或回溯到其他提交。回溯旧提交也能撤销后续新增的位置。
 已结束会话仍可按权限回溯，任务期间临时占区，普通施工不会重新开放。
 
-游戏命令和 MCP 均不提供手动收尾入口。会话可由配置的保留期清理，或由管理员确认删除。
+工程所有者可以在 `/ebai status <uuid>` 的状态行或会话列表点击「结束施工」和「重新开启」。`finish` 取消排队任务，停止后续批次，收尾完成后释放选区。世界方块、工程 UUID、提交和施工记录均保留。`reopen` 要求配对有效、原选区可用且通过开工审批，随后用同一个 UUID 继续施工。已停止的任务不会自动重跑。两个操作仅在游戏内提供。管理员确认删除或保留期清理会移除会话与历史，删除后无法重开。
 
 历史默认无限期保留。`retention-days` 缺省、留空或 0 均关闭自动清理；正整数才启用，
-清理超过对应天数无写入活动且没有任务的会话。开工、实际施工、提交和回溯更新活动时间，
+清理超过对应天数无写入活动且没有任务的会话。开工、结束、重开、实际施工、提交和回溯更新活动时间，
 轮询、查询和改名不续期。启用清理后首次检查约 1 分钟，随后约每小时检查。
 手动删除或自动清理时，会话、计划、任务、提交及去重记录同事务删除，记录 UUID、来源和时间供审计；
 原提交不能再回溯，世界方块保持现状。

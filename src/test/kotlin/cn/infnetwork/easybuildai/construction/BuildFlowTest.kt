@@ -58,7 +58,7 @@ class BuildFlowTest {
             ops.execute(session, actor, p.id)
             engine(s, world).use { e ->
                 while (world.writes == 0) e.tick()
-                ops.finish(assertNotNull(s.find(session.id)))
+                ops.finish(actor, session.id)
                 drain(e, s)
             }
             assertEquals(1, world.writes)
@@ -66,7 +66,31 @@ class BuildFlowTest {
             assertEquals("CLOSED", s.find(session.id)?.state)
             assertFalse(s.conflicts(session.world, session.region))
             assertFailsWith<IllegalArgumentException> { ops.plan(p) }
-            assertEquals("CLOSED", ops.finish(assertNotNull(s.find(session.id))).get("state").asString)
+            assertEquals("CLOSED", ops.finish(actor, session.id))
+        }
+    }
+    @Test fun `late approval cannot restart a stopped task after reopen`() {
+        store().use { s ->
+            val session = session(s)
+            val ops = BuildOperations(s)
+            val world = FakeWorld()
+            val approval = CompletableFuture<Unit>()
+            val p = plan(s, session, Voxel(0, 0, 0, "minecraft:stone"))
+            ops.execute(session, actor, p.id)
+            BuildEngine(s, world, Executor { it.run() }, { _, _ -> approval }, 1, 100000000).use { e ->
+                e.tick()
+                assertFailsWith<IllegalArgumentException> { ops.finish(UUID.randomUUID(), session.id) }
+                assertEquals("CLOSED", ops.finish(actor, session.id))
+                val closed = assertNotNull(s.find(session.id))
+                val occupant = assertNotNull(s.create(actor, session.server, session.world, session.region))
+                assertFailsWith<IllegalArgumentException> { ops.reopen(closed) }
+                ops.finish(actor, occupant.id)
+                assertEquals("ACTIVE", ops.reopen(closed).state)
+                approval.complete(Unit)
+                drain(e, s)
+                assertEquals("STOPPED", ops.tasks(session.id).single().state)
+                assertEquals(0, world.writes)
+            }
         }
     }
     @Test fun `durable request receipt and plan acceptance prevent duplicate enqueue across restart`() {
@@ -137,7 +161,7 @@ class BuildFlowTest {
                     ops.commit(session, actor, "second")
                 }.get("commit_id").asString)
             }
-            ops.finish(session)
+            ops.finish(actor, session.id)
         }
         store().use { s ->
             val ops = BuildOperations(s); val session = assertNotNull(s.find(sessionId))
@@ -210,7 +234,7 @@ class BuildFlowTest {
             val future = System.currentTimeMillis() + 172800000
             assertTrue(ops.clean(1, future).isEmpty())
             assertNotNull(s.find(session.id))
-            ops.finish(session)
+            ops.finish(actor, session.id)
             assertEquals(listOf(session.id), ops.clean(1, future))
         }
     }

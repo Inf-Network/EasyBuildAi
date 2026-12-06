@@ -56,7 +56,7 @@ public final class PaperSmokePlugin extends JavaPlugin {
                     if (++ticks > 1200) throw new IllegalStateException("Smoke test timed out at stage " + stage);
                     engine.tick();
                     if (stage == 4 && world.getBlockAt(21, 128, 0).getType() == Material.STONE) {
-                        operations.finish(store.find(session.getId())); stage = 5;
+                        operations.finish(session.getPlayer(), session.getId()); stage = 5;
                     }
                     if (store.busy(session.getId())) return;
                     switch (stage) {
@@ -69,7 +69,7 @@ public final class PaperSmokePlugin extends JavaPlugin {
                         case 1 -> {
                             operations.commit(session,session.getPlayer(),"second");
                             world.getBlockAt(0,128,0).setType(Material.GOLD_BLOCK,false);
-                            operations.finish(store.find(session.getId()));
+                            operations.finish(session.getPlayer(), session.getId());
                             operations.restore(store.find(session.getId()),session.getPlayer(),checkpoint); stage=2;
                         }
                         case 2 -> {

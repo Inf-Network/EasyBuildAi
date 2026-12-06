@@ -71,14 +71,25 @@ internal class BuildOperations(val store: SessionStore) {
         tasks(session.id).firstOrNull { it.plan == planId }?.let { return result("task_id", it.id.toString()) }
         return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, plan.id, "BUILD", plan.blocks))
     }
-    fun finish(session: BuildSession): JsonObject {
-        tasks(session.id).filter { it.busy() }.forEach {
-            db.put("task", it.id, session.id, it.copy(state = if (it.state == "QUEUED") "STOPPED" else it.state, stopRequested = true))
+    fun finish(actor: UUID, id: UUID): String = db.transaction {
+        val session = access(actor, id)
+        if (session.state != "ACTIVE") return@transaction session.state
+        tasks(id).filter { it.busy() }.forEach {
+            db.put("task", it.id, id, it.copy(state = if (it.state == "QUEUED") "STOPPED" else it.state, stopRequested = true))
         }
-        val state = if (store.busy(session.id)) "FINISHING" else "CLOSED"
+        val state = if (store.busy(id)) "FINISHING" else "CLOSED"
         store.save(session.copy(state = state, activity = System.currentTimeMillis()))
-        return result("state", state)
+        state
     }
+
+    fun reopen(approved: BuildSession): BuildSession = db.transaction {
+        val current = access(approved.player, approved.id)
+        require(current.state == "CLOSED" && !store.busy(current.id)) { "只能重新开启已结束且无任务的会话" }
+        require(current == approved) { "会话在审批期间发生变化，请重试" }
+        require(!store.conflicts(current.world, current.region, current.id)) { "原选区与其他活动施工会话重叠" }
+        current.copy(state = "ACTIVE", activity = System.currentTimeMillis()).also(store::save)
+    }
+
     fun commit(session: BuildSession, actor: UUID, message: String): JsonObject {
         require(!store.busy(session.id)) { "会话仍有施工或回溯任务" }
         require(message.length <= 256) { "提交说明最多 256 字符" }
