@@ -83,6 +83,24 @@ Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 插�
 端口需与 `pairing-port` 一致。远程连接仍须使用 HTTPS。
 EasyBuildAi 首次启用时自动生成并保存自己的 `server-id`，即使没有配置配对地址。复制配置到另一台服时将这个值留空，让新服重新生成。
 
+### 插件直接提供 HTTPS
+
+在 `plugins/EasyBuildAi/config.yml` 配置客户端实际访问的域名或 IP。HTTPS 与 WSS 共用 `pairing-port`。
+
+```yaml
+public-base-url: 'https://build.example.net:20382'
+pairing-port: 20382
+tls:
+  mode: 'self-signed'
+  bind-address: '0.0.0.0'
+```
+
+首次启动时，插件用 JDK 的 `keytool` 在 `plugins/EasyBuildAi/tls/self-signed/` 生成 `server.p12`（含私钥）、`password` 和公开证书 `server.crt`。证书有效期为 365 天，绑定 `public-base-url` 的主机名或 IP，重启时复用。主机名变更或证书到期时，停服后将 `self-signed` 目录移到备份位置，再启动并更新客户端信任的证书。
+
+通过可信渠道把 `server.crt` 发给 MCP 用户。给 MCP 的 Node.js 进程设置 `NODE_EXTRA_CA_CERTS` 为本机证书的绝对路径，然后重启 MCP。`server.p12` 和 `password` 保留在服务端。
+
+自备证书时，将带私钥和完整证书链的 PKCS#12 文件放在 `plugins/EasyBuildAi/tls/server.p12`，配置 `tls.mode: 'pkcs12'`，并给游戏服进程设置 `EBAI_TLS_KEYSTORE_PASSWORD`。`tls.keystore` 可以指定其他路径。有 PEM 私钥和完整证书链时，可以用 `openssl pkcs12 -export -inkey privkey.pem -in fullchain.pem -out server.p12` 打包。使用反代时保留 `tls.mode: 'off'`，证书和私钥由反代管理。
+
 在运行 AI 客户端的电脑上安装 Node.js 24 或更高版本。在客户端添加 stdio MCP 服务器，命令为 `npx`，参数如下：
 
 ```json
@@ -160,5 +178,5 @@ WorldEdit 7.4.2 和缓存依赖；只修改临时测试世界。
 
 ## P7：MCP 世界预览
 
-服务端可选启用 `world-preview.enabled`。MCP 在绑定活动工程后预热方块缓存，用 `render_world`
+世界预览默认启用，可通过 `world-preview.enabled: false` 关闭。预览与配对、施工共用 `pairing-port`。MCP 在绑定活动工程后预热方块缓存，用 `render_world`
 选择相机和渲染 PNG。配置、权限、部署和性能数据见 [P7 世界预览](docs/world-preview.zh-CN.md)。

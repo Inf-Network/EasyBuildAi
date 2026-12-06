@@ -212,10 +212,10 @@ internal class BuildRuntime(
                     val session = requireNotNull(store.find(sessionId))
                     return when (action) {
                         "session", "status" -> operations.status(sessionId).apply {
-                            if (plugin.config.getBoolean("world-preview.enabled")) addProperty("world_preview", true)
+                            if (plugin.config.getBoolean("world-preview.enabled", true)) addProperty("world_preview", true)
                         }
                         "resume_session" -> operations.resume(actor, sessionId).apply {
-                            if (plugin.config.getBoolean("world-preview.enabled")) addProperty("world_preview", true)
+                            if (plugin.config.getBoolean("world-preview.enabled", true)) addProperty("world_preview", true)
                         }
                         "history" -> JsonObject().apply { add("commits", BuildDatabase.json.toJsonTree(operations.history(sessionId).map {
                             JsonObject().apply { addProperty("id", it.id.toString()); addProperty("parent", it.parent?.toString()); addProperty("author", it.author.toString()); addProperty("time", it.time); addProperty("message", it.message) }

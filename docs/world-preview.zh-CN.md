@@ -1,9 +1,10 @@
 # P7 MCP 世界预览
 
-服务端配置 `world-preview.enabled: true` 后重启。将公开地址子路径下的 `/v1/preview` 作为
-WebSocket 路由转发到 `127.0.0.1:20383/v1/preview`，保留 HTTP Upgrade。远程入口使用 WSS，
-本地回环测试可用 WS。其余 `/v1/` 路由继续使用原配对端口。预览端口可用 `world-preview.port`
-调整。客户端使用同一分支构建的 MCP 和 Node.js 24 或更高版本。
+世界预览默认启用。已有配置若明确设置了 `world-preview.enabled: false`，改为 `true` 后重启。
+预览使用配对和施工共用的 `pairing-port`（默认 `20382`），旧版的 `world-preview.port` 已停用。
+反代将 `/v1/preview` 的 WebSocket 请求转发到 `127.0.0.1:20382/v1/preview` 并保留 HTTP Upgrade。
+远程入口使用 WSS。本机 MCP 可以直接使用 `http://127.0.0.1:20382` 作为配对地址，预览会自动使用 WS。
+客户端使用支持预览的 MCP 和 Node.js 24 或更高版本。
 
 在线工程所有者需要配对和 `easybuildai.preview` 权限。`use_session` 在绑定或恢复时启动后台预热，
 `preview_status` 显示已就绪和总区块段数量，`preview_stop` 关闭订阅并释放缓存。`render_world` 返回

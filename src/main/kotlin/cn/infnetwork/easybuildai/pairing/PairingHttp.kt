@@ -1,14 +1,20 @@
 package cn.infnetwork.easybuildai.pairing
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
-import java.net.InetAddress
+import io.undertow.Handlers
+import io.undertow.Undertow
+import io.undertow.UndertowOptions
+import io.undertow.server.HttpHandler
+import io.undertow.server.HttpServerExchange
+import io.undertow.util.Headers
+import io.undertow.websockets.WebSocketConnectionCallback
+import org.xnio.Options
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
 
 internal class PairingHttp @JvmOverloads constructor(
     port: Int,
@@ -16,30 +22,68 @@ internal class PairingHttp @JvmOverloads constructor(
     private val onPair: (PairingService.Confirmation) -> Unit,
     private val onConnect: (UUID) -> Unit,
     private val build: ((UUID, UUID, UUID, String, Pair<String, Long>) -> String)? = null,
+    tls: SSLContext? = null,
+    bindAddress: String = "127.0.0.1",
 ) : AutoCloseable {
     private val workers = ThreadPoolExecutor(
         4, 4, 0, TimeUnit.SECONDS, ArrayBlockingQueue(32), ThreadPoolExecutor.AbortPolicy(),
     )
-    private val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 32)
+    @Volatile private var preview: HttpHandler? = null
+    private val server = Undertow.builder()
+        .apply {
+            if (tls == null) addHttpListener(port, "127.0.0.1")
+            else addHttpsListener(port, bindAddress, tls)
+        }
+        .setIoThreads(1)
+        .setWorkerThreads(2)
+        .setSocketOption(Options.BACKLOG, 32)
+        .setServerOption(UndertowOptions.DECODE_URL, false)
+        .setServerOption(UndertowOptions.MAX_ENTITY_SIZE, 4194305L)
+        .setServerOption(UndertowOptions.REQUEST_PARSE_TIMEOUT, 5000)
+        .setServerOption(UndertowOptions.NO_REQUEST_TIMEOUT, 10000)
+        .setHandler { exchange ->
+            val path = exchange.requestURI
+            when {
+                !allow() -> exchange.reply(429, "rate_limited")
+                exchange.queryString.isNotEmpty() -> exchange.reply(400, "invalid")
+                path == "/v1/preview" -> preview?.handleRequest(exchange) ?: exchange.reply(404, "missing")
+                !path.startsWith("/v1/") -> exchange.reply(404, "missing")
+                else -> exchange.dispatch(workers, Runnable {
+                    exchange.startBlocking()
+                    try {
+                        handle(exchange)
+                    } finally {
+                        exchange.endExchange()
+                    }
+                })
+            }
+        }.build()
     private var window = System.nanoTime()
     private var count = 0
 
     init {
-        server.executor = workers
-        server.createContext("/v1/") { exchange -> exchange.use { handle(it) } }
-        server.start()
+        try {
+            server.start()
+        } catch (failure: RuntimeException) {
+            workers.shutdownNow()
+            throw java.io.IOException("Unable to start EasyBuildAi HTTP server", failure)
+        }
     }
 
-    private fun handle(exchange: HttpExchange) {
-        if (!allow()) return exchange.reply(429, "rate_limited")
-        if (exchange.requestURI.rawQuery != null) return exchange.reply(400, "invalid")
-        val path = exchange.requestURI.rawPath
-        if (path == "/v1/info" && exchange.requestMethod == "GET") {
+    fun enablePreview(callback: WebSocketConnectionCallback) {
+        preview = Handlers.websocket(callback) { exchange -> exchange.reply(426, "upgrade_required") }
+    }
+
+    val listeningPort: Int get() = (server.listenerInfo.single().address as InetSocketAddress).port
+
+    private fun handle(exchange: HttpServerExchange) {
+        val path = exchange.requestURI
+        if (path == "/v1/info" && exchange.requestMethod.equalToString("GET")) {
             return exchange.reply(200, service.serverId.toString())
         }
-        if (exchange.requestMethod != "POST") return exchange.reply(405, "unsupported")
+        if (!exchange.requestMethod.equalToString("POST")) return exchange.reply(405, "unsupported")
         if (path == "/v1/build" && build != null) return handleBuild(exchange)
-        val body = exchange.requestBody.readNBytes(2049)
+        val body = exchange.inputStream.readNBytes(2049)
         if (body.size > 2048) return exchange.reply(413, "too_large")
         val fields = String(body, UTF_8).split('\n')
         if (fields.any { !it.matches(Regex("[A-Za-z0-9_-]{1,160}")) }) {
@@ -74,8 +118,8 @@ internal class PairingHttp @JvmOverloads constructor(
         }
     }
 
-    private fun handleBuild(exchange: HttpExchange) {
-        val body = exchange.requestBody.readNBytes(4194305)
+    private fun handleBuild(exchange: HttpServerExchange) {
+        val body = exchange.inputStream.readNBytes(4194305)
         if (body.size > 4194304) return exchange.reply(413, "too_large")
         try {
             val fields = String(body, UTF_8).split('\n')
@@ -110,16 +154,15 @@ internal class PairingHttp @JvmOverloads constructor(
         null
     }
 
-    private fun HttpExchange.reply(code: Int, value: String) {
-        val bytes = value.toByteArray(UTF_8)
-        responseHeaders.set("Content-Type", "text/plain; charset=utf-8")
-        responseHeaders.set("Cache-Control", "no-store")
-        sendResponseHeaders(code, bytes.size.toLong())
-        responseBody.write(bytes)
+    private fun HttpServerExchange.reply(code: Int, value: String) {
+        statusCode = code
+        responseHeaders.put(Headers.CONTENT_TYPE, "text/plain; charset=utf-8")
+        responseHeaders.put(Headers.CACHE_CONTROL, "no-store")
+        responseSender.send(value, UTF_8)
     }
 
     override fun close() {
-        server.stop(0)
         workers.shutdownNow()
+        server.stop()
     }
 }

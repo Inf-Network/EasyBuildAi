@@ -19,6 +19,7 @@ import cn.infnetwork.easybuildai.chat.MessageTone
 import cn.infnetwork.easybuildai.command.EasyBuildAiCommand
 import cn.infnetwork.easybuildai.pairing.PairingCommands
 import cn.infnetwork.easybuildai.pairing.PairingHttp
+import cn.infnetwork.easybuildai.pairing.PairingTls
 import cn.infnetwork.easybuildai.pairing.PairingService
 import cn.infnetwork.easybuildai.pairing.PairingKeyStore
 import cn.infnetwork.easybuildai.api.BuildAuthorizationProvider
@@ -32,6 +33,7 @@ import org.bukkit.plugin.ServicePriority
 import net.md_5.bungee.api.chat.ClickEvent
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.IOException
+import java.security.GeneralSecurityException
 import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
@@ -60,10 +62,13 @@ class EasyBuildAiPlugin : JavaPlugin() {
             try {
                 enablePairing(it, UUID.fromString(serverId), keys)
             } catch (exception: IOException) {
-                logger.warning("无法启动 EasyBuildAi 配对接口，请检查 pairing-port 和插件数据目录（${exception.javaClass.simpleName}）。")
+                logger.warning("无法启动 EasyBuildAi 配对接口，请检查监听端口、证书文件及密码（${exception.javaClass.simpleName}）。")
                 null
-            } catch (_: IllegalArgumentException) {
-                logger.warning("EasyBuildAi 配对配置无效，请检查 server-id 和 pairing-port。")
+            } catch (exception: GeneralSecurityException) {
+                logger.warning("无法加载 EasyBuildAi TLS 私钥或证书（${exception.javaClass.simpleName}）。")
+                null
+            } catch (exception: IllegalArgumentException) {
+                logger.warning("EasyBuildAi 配对配置无效：${exception.message}。")
                 null
             }
         }
@@ -85,8 +90,10 @@ class EasyBuildAiPlugin : JavaPlugin() {
         val limits = RegionLimits(config.getLong("session.max-axis", 256), config.getLong("session.max-volume", 1000000))
         val runtime = BuildRuntime(this, store, pairing, approvalService, limits)
         buildRuntime = runtime
-        if (pairing != null && config.getBoolean("world-preview.enabled")) {
-            worldPreview = WorldPreview(this, runtime, pairing)
+        if (pairing != null && config.getBoolean("world-preview.enabled", true)) {
+            val preview = WorldPreview(this, runtime, pairing)
+            worldPreview = preview
+            requireNotNull(pairingHttp).enablePreview(preview.connection)
         }
         listOf(SessionRef::class.java, CommitRef::class.java, TaskRef::class.java, FreeText::class.java).forEach {
             commands.registerArgumentResolver(BuildArguments(store, it))
@@ -161,6 +168,22 @@ class EasyBuildAiPlugin : JavaPlugin() {
         }
 
     private fun enablePairing(publicUrl: String, serverId: UUID, keys: PairingKeyStore): PairingService {
+        val tlsMode = config.getString("tls.mode", "off")
+        val url = URI(publicUrl)
+        if (tlsMode != "off") {
+            require(url.scheme == "https" && url.path.isEmpty()) { "内置 HTTPS 的 public-base-url 必须使用 HTTPS 且不带路径" }
+        }
+        val tls = when (tlsMode) {
+            "off" -> null
+            "self-signed" -> PairingTls.selfSigned(dataFolder.toPath().resolve("tls"), url.host)
+            "pkcs12" -> {
+                val file = config.getString("tls.keystore", "tls/server.p12")!!
+                val password = System.getenv("EBAI_TLS_KEYSTORE_PASSWORD")
+                require(!password.isNullOrEmpty()) { "请为游戏服进程设置 EBAI_TLS_KEYSTORE_PASSWORD" }
+                PairingTls.load(dataFolder.toPath().resolve(file), password)
+            }
+            else -> throw IllegalArgumentException("tls.mode 须为 off、self-signed 或 pkcs12")
+        }
         val service = PairingService(serverId, publicUrl, keys)
         val notified = mutableSetOf<UUID>()
         pairingHttp = PairingHttp(config.getInt("pairing-port"), service, { confirmation ->
@@ -180,7 +203,7 @@ class EasyBuildAiPlugin : JavaPlugin() {
             })
         }, { actor, session, request, raw, credential ->
             requireNotNull(buildRuntime) { "施工服务尚未启动" }.handle(actor, session, request, raw, credential).get(30, java.util.concurrent.TimeUnit.SECONDS).toString()
-        })
+        }, tls, config.getString("tls.bind-address", "127.0.0.1")!!)
         return service
     }
 }

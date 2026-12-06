@@ -83,9 +83,8 @@ async function createInstance(name) {
     });
     state.proxy = proxy;
     if (previewBenchmark) {
-        state.preview = await reservePort();
         proxy.on("upgrade", (req, client, head) => {
-            const upstream = tcpConnect(state.preview, "127.0.0.1", () => {
+            const upstream = tcpConnect(state.backend, "127.0.0.1", () => {
                 upstream.write(`${req.method} ${req.url} HTTP/1.1\r\n${req.rawHeaders.flatMap((v, i, a) => i % 2 ? [] : [`${v}: ${a[i + 1]}`]).join("\r\n")}\r\n\r\n`);
                 upstream.write(head);
                 client.pipe(upstream).pipe(client);
@@ -113,7 +112,7 @@ async function createInstance(name) {
 async function start(state, approval) {
     await writeFile(join(state.data, "config.yml"),
         `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  max-column-samples: 16\n  interval-millis: 2000\n  chunks-per-tick: 1\n` +
-        (previewBenchmark ? `world-preview:\n  enabled: true\n  port: ${state.preview}\n  send-concurrency: 2\n` : ""));
+        (previewBenchmark ? `world-preview:\n  send-concurrency: 2\n` : ""));
     state.logs = [];
     state.process = spawn(join(process.env.JAVA_HOME, "bin/java"), [
         "-Xms256M", "-Xmx768M", "-jar", spigot, "nogui",
