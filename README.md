@@ -8,7 +8,7 @@
 ./gradlew clean check shadowJar
 ```
 
-Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-1.1.0.jar`
+Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-1.1.1.jar`
 放入服务端 `plugins/` 后重启服务器。`-plain.jar` 不包含运行依赖，不能用于安装。`-api.jar` 仅供第三方插件编译依赖，也不用于安装。
 
 ## 本地开发服
@@ -23,7 +23,7 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 `run/eula.txt`，然后再次运行。在控制台输入 `stop` 可关闭服务端。
 从旧版升级时，先备份 `run/` 中需要保留的世界。
 
-测试选区时，把 WorldEdit 7.4.2 Bukkit 版放入 `run/plugins/`。测试 P1 配对时，
+测试选区时，把 WorldEdit 或 FAWE 的服务端插件放入 `run/plugins/`。测试 P1 配对时，
 在首次启动生成的 `run/plugins/EasyBuildAi/config.yml` 配置 HTTPS 入口，见下方 MCP 说明。
 
 ## 命令与权限
@@ -31,11 +31,11 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | 命令 | 说明 | 权限 | 默认 |
 | --- | --- | --- | --- |
 | `/easybuildai version` | 查看插件版本，支持控制台 | `easybuildai.command.version` | 所有人 |
-
 | `/easybuildai selection` | 查看自己的 WorldEdit 选区，仅限游戏内 | `easybuildai.command.selection` | 所有人 |
 | `/easybuildai start` | 审批当前长方体选区并创建施工会话 | `easybuildai.command.start` | 所有人 |
 | `/easybuildai resume [uuid]` | 复制原会话恢复提示词；多个会话先选择 | `easybuildai.command.status` | 所有人 |
-| `/easybuildai status <uuid>` | 查看自己的施工范围和任务进度 | `easybuildai.command.status` | 所有人 |
+| `/easybuildai status` | 打开自己的建筑会话菜单 | `easybuildai.command.sessions` | 所有人 |
+| `/easybuildai status <uuid> [chat]` | 查看施工范围和任务进度，可指定聊天版 | `easybuildai.command.status` | 所有人 |
 | `/easybuildai sessions [页码]` | 查看全部本人会话、状态及点击操作 | `easybuildai.command.sessions` | 所有人 |
 | `/easybuildai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai name <uuid> <名称>` | 设置或修改名称，支持空格 | `easybuildai.command.name` | 所有人 |
@@ -55,12 +55,16 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 
 ## 读取 WorldEdit 选区
 
-在同一台服务端安装 [WorldEdit 7.4.2 Bukkit 版](https://modrinth.com/plugin/worldedit/version/p8T2aZ8U)。
+在同一台服务端安装 WorldEdit 或 FastAsyncWorldEdit（FAWE），二选一。已在 Paper 1.21.11
+分别实测 WorldEdit 7.4.2 Bukkit 版和 FAWE 2.16.3 Paper 版。两者均通过选区读取、开工、扩区、
+普通方块施工、带 NBT 的方块实体写入和任务回滚测试。其他 WorldEdit 分支如果提供兼容的 API，
+也可能可用，目前尚未测试。
+
 用 `//wand` 或 `//pos1` 与 `//pos2` 建立选区，然后执行 `/ebai selection`。命令显示选区所在世界、
 包围盒坐标和尺寸，以及 WorldEdit 报告的选区体积。对于非长方体选区，包围盒仍是外围长方体。
 命令读取的是你在 WorldEdit 中保存的选区，切换世界后也会显示选区原本所在的世界。
 
-WorldEdit 是可选依赖。未安装或未启用时，选区命令会提示原因，版本命令仍可使用。
+WorldEdit API 是可选依赖，由 WorldEdit 或兼容分支提供。服务端未启用兼容插件时，选区命令会提示原因，版本命令仍可使用。
 
 ## 依赖与开发
 
@@ -68,7 +72,7 @@ WorldEdit 是可选依赖。未安装或未启用时，选区命令会提示原�
 `com.github.zrll12:CommandSystem:1.0`，使用其注解注册方式。
 按[上游要求](https://github.com/zrll12/CommandSystem/tree/1.0)，产物包含 Kotlin 标准库、
 反射库和 Brigadier；CommandSystem 与 Brigadier 重定位到插件内部包以避免冲突。
-Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 插件提供。
+Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 或兼容插件提供。
 
 协作、提交和分支规范见 [AGENTS.md](AGENTS.md)。
 
@@ -83,15 +87,33 @@ Spigot API 由服务器提供，WorldEdit API 由服务端上的 WorldEdit 插�
 端口需与 `pairing-port` 一致。远程连接仍须使用 HTTPS。
 EasyBuildAi 首次启用时自动生成并保存自己的 `server-id`，即使没有配置配对地址。复制配置到另一台服时将这个值留空，让新服重新生成。
 
+### 插件直接提供 HTTPS
+
+在 `plugins/EasyBuildAi/config.yml` 配置客户端实际访问的域名或 IP。HTTPS 与 WSS 共用 `pairing-port`。
+
+```yaml
+public-base-url: 'https://build.example.net:20382'
+pairing-port: 20382
+tls:
+  mode: 'auto'
+  bind-address: '0.0.0.0'
+```
+
+`tls.mode` 默认为 `auto`。配置不带路径的 HTTPS 地址时，插件首次启动会用 JDK 的 `keytool` 在 `plugins/EasyBuildAi/tls/self-signed/` 生成证书。证书有效期为 365 天，绑定 `public-base-url` 的主机名或 IP。启动时和运行期间每小时检查一次，在到期前 7 天内或已到期时沿用原私钥续签，新连接使用续签后的证书。将 `server.p12` 和 `password` 保留在服务端。
+
+MCP 首次连接时验证证书的主机名和有效期，再将自签名证书的公钥按主机和端口记入 `~/.easybuildai/tls-pins/`。HTTPS 和 WSS 共用信任记录，沿用原私钥续签时可直接重连。首次连接依赖当时的网络可信。若服务器确实更换了密钥，先通过可信渠道核对新身份，再移除报错中指定的旧记录。已有配置显式设为 `off` 的服可改为 `auto` 启用此模式。
+
+自备证书时，将带私钥和完整证书链的 PKCS#12 文件放在 `plugins/EasyBuildAi/tls/server.p12`，配置 `tls.mode: 'pkcs12'`，并给游戏服进程设置 `EBAI_TLS_KEYSTORE_PASSWORD`。`tls.keystore` 可以指定其他路径。有 PEM 私钥和完整证书链时，可以用 `openssl pkcs12 -export -inkey privkey.pem -in fullchain.pem -out server.p12` 打包。使用反代时保留 `tls.mode: 'off'`，证书和私钥由反代管理。
+
 在运行 AI 客户端的电脑上安装 Node.js 24 或更高版本。在客户端添加 stdio MCP 服务器，命令为 `npx`，参数如下：
 
 ```json
-["--yes", "@infnetwork/easybuildai-mcp@1.1.0"]
+["--yes", "@infnetwork/easybuildai-mcp@1.1.1"]
 ```
 
 从源码运行时，在仓库根目录执行 `npm ci --prefix mcp && npm run build --prefix mcp`，
 然后用 `node <EasyBuildAi 的绝对路径>/mcp/dist/index.js` 启动。
-在游戏中执行 `/ebai help` 可直接查看并复制当前服务器的连接地址。把配对指引交给 AI 后，
+在游戏中执行 `/ebai help` 查看当前服务器的连接地址。点击「复制安装并配对提示词」并发给 AI 后，
 回游戏点击确认。AI 可用 `pair_status` 查看确认结果，
 `pair_status` 同时验证连通性。首次确认连接成功后，在线玩家会收到连接完成提示。
 连接指引和配对命令使用 `easybuildai.command.pair` 权限，默认开放给所有玩家。玩家可用 `/ebai key revoke`
@@ -127,7 +149,7 @@ P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP
 
 P3 起会话、任务与历史统一通过 Exposed 保存到数据库（默认 SQLite，可选 PostgreSQL）（DatabaseHelper + Exposed），启动时自动导入并保留
 旧 `sessions.properties`。重启后仍保留 UUID、玩家、服务器、世界、原始范围、名称和状态。
-可用 `/ebai status <uuid>` 查询，`/ebai sessions` 列出全部本人会话；UUID 支持 Tab 补全。
+`/ebai status` 打开建筑会话菜单，`/ebai status <uuid>` 可直接打开工程详情。工程页支持传送、改名、并入当前 WorldEdit 选区、结束或重新开启施工。可点「手动提交当前进度」，或进入「版本历史」预览和回溯。点击近期任务可查看进度、冲突和错误，符合条件时可回滚。菜单按工程状态和玩家权限显示操作。`/ebai sessions` 在聊天栏列出本人会话，UUID 支持 Tab 补全。
 默认无需外部数据库；使用 PostgreSQL 时配置数据库，见 [数据库说明](docs/database.zh-CN.md)。
 
 管理员可在测试服设置 `approval.test-provider` 为 `allow`、`deny`、`error` 或 `timeout`
@@ -160,5 +182,5 @@ WorldEdit 7.4.2 和缓存依赖；只修改临时测试世界。
 
 ## P7：MCP 世界预览
 
-服务端可选启用 `world-preview.enabled`。MCP 在绑定活动工程后预热方块缓存，用 `render_world`
+世界预览默认启用，可通过 `world-preview.enabled: false` 关闭。预览与配对、施工共用 `pairing-port`。MCP 在绑定活动工程后预热方块缓存，用 `render_world`
 选择相机和渲染 PNG。配置、权限、部署和性能数据见 [P7 世界预览](docs/world-preview.zh-CN.md)。

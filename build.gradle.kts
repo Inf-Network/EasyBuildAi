@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "cn.infnetwork"
-version = "1.1.0"
+version = "1.1.1"
 
 repositories {
     mavenCentral()
@@ -39,7 +39,7 @@ dependencies {
     implementation("org.postgresql:postgresql:42.7.7")
     implementation("org.xerial:sqlite-jdbc:3.50.3.0")
     implementation("com.google.code.gson:gson:2.13.2")
-    implementation("org.java-websocket:Java-WebSocket:1.6.0")
+    implementation("io.undertow:undertow-core:2.3.27.Final")
     implementation("com.github.luben:zstd-jni:1.5.7-26")
     implementation("net.kyori:adventure-nbt:4.26.1")
     implementation(kotlin("stdlib"))
@@ -77,7 +77,11 @@ tasks.shadowJar {
     mergeServiceFiles()
     relocate("cc.vastsea.zrll.commandSystem", "cn.infnetwork.easybuildai.lib.commandSystem")
     relocate("com.google.gson", "cn.infnetwork.easybuildai.lib.gson")
-    relocate("org.java_websocket", "cn.infnetwork.easybuildai.lib.websocket")
+    relocate("io.undertow", "cn.infnetwork.easybuildai.lib.undertow")
+    relocate("org.xnio", "cn.infnetwork.easybuildai.lib.xnio")
+    relocate("org.jboss.logging", "cn.infnetwork.easybuildai.lib.jboss.logging")
+    relocate("org.jboss.threads", "cn.infnetwork.easybuildai.lib.jboss.threads")
+    relocate("org.wildfly", "cn.infnetwork.easybuildai.lib.wildfly")
     relocate("com.mojang.brigadier", "cn.infnetwork.easybuildai.lib.brigadier")
     relocate("net.kyori.adventure.nbt", "cn.infnetwork.easybuildai.lib.nbt")
     relocate("net.kyori.examination", "cn.infnetwork.easybuildai.lib.examination")

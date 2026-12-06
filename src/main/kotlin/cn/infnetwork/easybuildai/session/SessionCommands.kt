@@ -119,7 +119,7 @@ internal class SessionCommands(
         } }
     }
 
-    @CommandHandler(path = "/easybuildai status <uuid>", description = "按 UUID 查看自己的施工范围",
+    @CommandHandler(path = "/easybuildai status <uuid> chat", description = "在聊天栏查看施工会话详情",
         permission = "easybuildai.command.status", allowConsole = false)
     fun status(player: Player, uuid: SessionRef) {
         val id = uuid.id

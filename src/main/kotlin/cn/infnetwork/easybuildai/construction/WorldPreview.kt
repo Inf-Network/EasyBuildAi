@@ -4,6 +4,11 @@ import cn.infnetwork.easybuildai.api.BuildRegion
 import cn.infnetwork.easybuildai.pairing.PairingService
 import cn.infnetwork.easybuildai.session.BuildSession
 import com.google.gson.Gson
+import io.undertow.websockets.WebSocketConnectionCallback
+import io.undertow.websockets.core.AbstractReceiveListener
+import io.undertow.websockets.core.BufferedBinaryMessage
+import io.undertow.websockets.core.BufferedTextMessage
+import io.undertow.websockets.core.WebSocketChannel
 import org.bukkit.Bukkit
 import org.bukkit.block.Block
 import org.bukkit.event.EventHandler
@@ -14,17 +19,15 @@ import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.plugin.java.JavaPlugin
-import org.java_websocket.WebSocket
-import org.java_websocket.drafts.Draft_6455
-import org.java_websocket.handshake.ClientHandshake
-import org.java_websocket.server.WebSocketServer
-import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.BitSet
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
+import io.undertow.websockets.core.WebSocketCallback
+import io.undertow.websockets.core.WebSockets
 
 internal class WorldPreview(
     private val plugin: JavaPlugin,
@@ -77,8 +80,9 @@ internal class WorldPreview(
     private val sendConcurrency = plugin.config.getInt("world-preview.send-concurrency", 1).coerceIn(1, 8)
     private val worker = Executors.newFixedThreadPool(sendConcurrency) { Thread(it, "EasyBuildAi-preview-stream") }
     private val json = Gson()
-    private val subscriptions = linkedMapOf<WebSocket, Subscription>()
-    private val births = java.util.concurrent.ConcurrentHashMap<WebSocket, Long>()
+    private val subscriptions = linkedMapOf<WebSocketChannel, Subscription>()
+    private val births = ConcurrentHashMap<WebSocketChannel, Long>()
+    private val sending = ConcurrentHashMap.newKeySet<WebSocketChannel>()
     private val interval = plugin.config.getInt("world-preview.snapshot-interval-ticks", 4).coerceIn(2, 100)
     private val bytesPerSecond = plugin.config.getInt("world-preview.bytes-per-second", 131072).coerceIn(65536, 1048576)
     private val sendLock = Any()
@@ -86,53 +90,62 @@ internal class WorldPreview(
     private var ticks = 0L
     private var lastTick = System.nanoTime()
     private var cursor = 0
-    private val outbound = mutableMapOf<WebSocket, CompletableFuture<Unit>>()
-    private val socket = object : WebSocketServer(
-        InetSocketAddress("127.0.0.1", plugin.config.getInt("world-preview.port", 20383)), 1,
-        listOf(Draft_6455(emptyList(), 2048)),
-    ) {
-        override fun onConnect(key: java.nio.channels.SelectionKey): Boolean = births.size < 16
-        override fun onStart() = Unit
-        override fun onOpen(conn: WebSocket, handshake: ClientHandshake) {
-            if (handshake.resourceDescriptor != "/v1/preview" || births.size >= 16) return conn.close(1008)
-            births[conn] = System.nanoTime()
+    private val outbound = mutableMapOf<WebSocketChannel, CompletableFuture<Unit>>()
+    @Volatile private var closed = false
+    val connection = WebSocketConnectionCallback { _, channel ->
+        val accepted = synchronized(births) {
+            if (closed || births.size >= 16) false else {
+                births[channel] = System.nanoTime()
+                true
+            }
         }
-        override fun onClose(conn: WebSocket, code: Int, reason: String, remote: Boolean) { births.remove(conn) }
-        override fun onError(conn: WebSocket?, ex: Exception) {
-            if (conn == null) plugin.logger.warning("P7 WebSocket: ${ex.javaClass.simpleName}")
-            else conn.close(1011)
+        if (accepted) {
+            channel.addCloseTask {
+                births.remove(channel)
+                sending.remove(channel)
+            }
+            channel.receiveSetter.set(receiver)
+            channel.resumeReceives()
+        } else channel.close()
+    }
+
+    private val receiver = object : AbstractReceiveListener() {
+        override fun getMaxTextBufferSize(): Long = 2048
+        override fun getMaxBinaryBufferSize(): Long = 2048
+        override fun onFullBinaryMessage(channel: WebSocketChannel, message: BufferedBinaryMessage) {
+            message.data.close()
+            channel.close()
         }
-        override fun onMessage(conn: WebSocket, message: ByteBuffer) { conn.close(1008) }
-        override fun onMessage(conn: WebSocket, message: String) {
-            // Only the first message is accepted. Flow control uses the socket's bounded send buffer.
-            if (births.replace(conn, Long.MAX_VALUE)?.let { it != Long.MAX_VALUE } != true) return conn.close(1008)
-            val fields = message.split('\n')
-            if (fields.size != 4) return conn.close(1008)
-            val sessionId = parseUuid(fields[2]) ?: return conn.close(1008)
-            val request = parseUuid(fields[3]) ?: return conn.close(1008)
-            val auth = pairing.authenticateBuild(fields[0], fields[1], sessionId, request, "", "preview")
-                ?: return conn.close(1008)
-            runtime.onMain {
-                val session = requireNotNull(runtime.store.find(sessionId))
-                require(allowed(session, auth) && conn.isOpen)
-                subscriptions.entries.removeIf { (existing, sub) ->
-                    if (existing.isOpen) false else {
-                        sub.active = false
-                        true
+
+        override fun onFullTextMessage(channel: WebSocketChannel, message: BufferedTextMessage) {
+            if (births.replace(channel, Long.MAX_VALUE)?.let { it != Long.MAX_VALUE } != true) return channel.close()
+            val fields = message.data.split('\n')
+            if (fields.size != 4) return channel.close()
+            val sessionId = parseUuid(fields[2]) ?: return channel.close()
+            val request = parseUuid(fields[3]) ?: return channel.close()
+            runtime.onIo {
+                requireNotNull(pairing.authenticateBuild(fields[0], fields[1], sessionId, request, "", "preview"))
+            }.thenCompose { auth ->
+                runtime.onMain {
+                    require(!closed)
+                    val session = requireNotNull(runtime.store.find(sessionId))
+                    require(allowed(session, auth) && channel.isOpen)
+                    subscriptions.entries.removeIf { (existing, sub) ->
+                        if (existing.isOpen) false else {
+                            sub.active = false
+                            true
+                        }
                     }
+                    require(subscriptions.size < 8)
+                    require(subscriptions.values.none { it.session.id == sessionId && it.auth.player == auth.player })
+                    subscriptions[channel] = Subscription(session, auth)
                 }
-                require(subscriptions.size < 8)
-                require(subscriptions.values.none { it.session.id == sessionId && it.auth.player == auth.player })
-                subscriptions[conn] = Subscription(session, auth)
-            }.exceptionally { conn.close(1008); null }
+            }.exceptionally { channel.close(); null }
         }
     }
     private val timer = plugin.server.scheduler.runTaskTimer(plugin, Runnable { tick() }, 1, 1)
 
     init {
-        socket.isDaemon = true
-        socket.connectionLostTimeout = 20
-        socket.start()
         plugin.server.pluginManager.registerEvents(this, plugin)
     }
 
@@ -145,21 +158,21 @@ internal class WorldPreview(
         val tickGap = now - lastTick
         lastTick = now
         ticks++
-        births.forEach { (conn, opened) -> if (opened != Long.MAX_VALUE && now - opened > 5_000_000_000) conn.close(1008) }
+        births.forEach { (conn, opened) -> if (opened != Long.MAX_VALUE && now - opened > 5_000_000_000) conn.close() }
         subscriptions.entries.removeIf { (conn, sub) ->
             val current = runtime.store.find(sub.session.id)
             val invalid = !conn.isOpen || current == null || !allowed(current, sub.auth) ||
                 !runCatching { sub.update(current) }.getOrDefault(false)
             if (invalid) {
                 sub.active = false
-                conn.close(1008)
+                conn.close()
             }
             invalid
         }
         outbound.values.removeIf { it.isDone }
         if (subscriptions.isEmpty() || outbound.size >= sendConcurrency || now - nextSend < 0) return
         subscriptions.entries.firstOrNull { (conn, sub) ->
-            sub.coveragePending && conn !in outbound && !conn.hasBufferedData()
+            sub.coveragePending && conn !in outbound && conn !in sending
         }?.let { (conn, sub) ->
             sub.coveragePending = false
             val origin = sub.session.region
@@ -171,13 +184,15 @@ internal class WorldPreview(
                     "origin" to listOf(origin.minX(), origin.minY(), origin.minZ()),
                     "regions" to areas.map { listOf(it.minX(), it.minY(), it.minZ(), it.maxX(), it.maxY(), it.maxZ()) },
                 ))
-                sendFrame(conn, sub, metadata.length) { conn.send(metadata) }
+                sendFrame(conn, sub, metadata.toByteArray(Charsets.UTF_8).size) { callback ->
+                    WebSockets.sendText(metadata, conn, callback, 5000)
+                }
             }
             return
         }
         if (ticks % interval != 0L || tickGap > 60_000_000 || !runtime.previewCanCapture()) return
         val entries = subscriptions.entries.filter { (conn, sub) ->
-            !sub.coveragePending && conn !in outbound && !conn.hasBufferedData() &&
+            !sub.coveragePending && conn !in outbound && conn !in sending &&
                 (sub.pending.isNotEmpty() || sub.dirty.isNotEmpty())
         }
         if (entries.isEmpty()) return
@@ -210,7 +225,9 @@ internal class WorldPreview(
                             snapshot.getBlockData(x and 15, y, z and 15).asString
                         } else null
                     }
-                    sendFrame(conn, sub, bytes.size) { conn.send(bytes) }
+                    sendFrame(conn, sub, bytes.size) { callback ->
+                        WebSockets.sendBinary(ByteBuffer.wrap(bytes), conn, callback, 5000)
+                    }
                 }
                 return
             }
@@ -218,24 +235,28 @@ internal class WorldPreview(
     }
 
     // At most one job per socket, including jobs waiting for the shared bandwidth budget.
-    private fun submit(conn: WebSocket, sub: Subscription, job: () -> Unit) {
+    private fun submit(conn: WebSocketChannel, sub: Subscription, job: () -> Unit) {
         outbound[conn] = CompletableFuture.supplyAsync({
             try {
                 if (sub.active && conn.isOpen) job()
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             } catch (_: Exception) {
-                conn.close(1011)
+                conn.close()
             }
         }, worker)
     }
 
-    private fun sendFrame(conn: WebSocket, sub: Subscription, bytes: Int, send: () -> Unit) {
+    private fun sendFrame(conn: WebSocketChannel, sub: Subscription, bytes: Int, send: (WebSocketCallback<Void>) -> Unit) {
         synchronized(sendLock) {
             val wait = nextSend - System.nanoTime()
             if (wait > 0 && sub.active && conn.isOpen) TimeUnit.NANOSECONDS.sleep(wait)
             if (!sub.active || !conn.isOpen) return
-            send()
+            sending.add(conn)
+            send(object : WebSocketCallback<Void> {
+                override fun complete(channel: WebSocketChannel, context: Void?) { sending.remove(channel) }
+                override fun onError(channel: WebSocketChannel, context: Void?, failure: Throwable) { channel.close() }
+            })
             nextSend = System.nanoTime() + (bytes + 10L) * 1_000_000_000 / bytesPerSecond
         }
     }
@@ -260,12 +281,13 @@ internal class WorldPreview(
     }
 
     override fun close() {
+        synchronized(births) { closed = true }
         HandlerList.unregisterAll(this)
         timer.cancel()
         subscriptions.values.forEach { it.active = false }
         subscriptions.clear()
         worker.shutdownNow()
-        socket.stop(500)
+        births.keys.forEach { it.close() }
     }
 
     private fun parseUuid(value: String): UUID? = runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString() == value }

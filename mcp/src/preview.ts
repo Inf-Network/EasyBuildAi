@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { zstdDecompressSync } from "node:zlib";
 import { readWork, remote, type Work } from "./construction.js";
 import { digest, identity } from "./identity.js";
+import { WebSocket } from "undici";
+import { transport } from "./transport.js";
 
 export type Position = [number, number, number];
 type Region = [...Position, ...Position];
@@ -11,7 +13,8 @@ export type View = {
     sections: Map<string, Section>;
     refreshing: Set<string>;
 };
-type Subscription = { socket: WebSocket; view: View };
+type PreviewSocket = InstanceType<typeof WebSocket>;
+type Subscription = { socket: PreviewSocket; view: View };
 const subscriptions = new Map<string, Promise<Subscription>>();
 const refreshes = new Map<string, Promise<Subscription>>();
 const scope = (work: Work) => `${work.server}|${work.serverId}|${work.player}|${work.session}`;
@@ -114,15 +117,21 @@ async function open(work: Work, onClose: () => void) {
         work.session, request, digest(""));
     const url = new URL(work.server + "/v1/preview");
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(url, { dispatcher: transport });
     socket.binaryType = "arraybuffer";
-    return new Promise<{ socket: WebSocket; view: View }>((resolve, reject) => {
+    return new Promise<Subscription>((resolve, reject) => {
         let view: View | undefined;
         const deadline = setTimeout(() => {
             reject(Error("Preview subscription timed out"));
             socket.close();
         }, 6000);
         socket.addEventListener("open", () => socket.send([nonce, proof, work.session, request].join("\n")));
+        socket.addEventListener("error", event => {
+            clearTimeout(deadline);
+            view?.sections.clear();
+            onClose();
+            reject(event.error ?? Error(event.message || "Preview connection failed"));
+        });
         socket.addEventListener("close", () => {
             clearTimeout(deadline);
             view?.sections.clear();
@@ -161,7 +170,7 @@ export async function stopPreview(ref: string) {
     if (current) await closeSubscription((await current).socket);
 }
 
-async function closeSubscription(socket: WebSocket) {
+async function closeSubscription(socket: PreviewSocket) {
     if (socket.readyState === WebSocket.CLOSED) return;
     await new Promise<void>((resolve, reject) => {
         const deadline = setTimeout(() => {
@@ -188,9 +197,4 @@ export async function refreshPreview(ref: string) {
     refreshes.set(id, pending);
     try { return await pending; }
     finally { refreshes.delete(id); }
-}
-
-export function worldBlock(view: View, x: number, y: number, z: number): string | undefined {
-    const section = view.sections.get(`${x & ~15},${y & ~15},${z & ~15}`);
-    return section?.palette[section.indices[(y & 15) * 256 + (z & 15) * 16 + (x & 15)]] || undefined;
 }

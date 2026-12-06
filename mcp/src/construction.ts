@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { binding, digest, identity } from "./identity.js";
 import { subscribe } from "./preview.js";
+import { fetchServer } from "./transport.js";
 
 export const worldReadGuidance =
     'For terrain height, slopes, and foundations, call read_heightmap first. ' +
@@ -18,7 +19,7 @@ export type Work = {
 };
 const refs = /^[a-f0-9-]{36}$/;
 export async function remote(server: string, route: string, fields?: string[]) {
-    const response = await fetch(server + route, {
+    const response = await fetchServer(server + route, {
         method: fields ? "POST" : "GET",
         body: fields?.join("\n"),
         redirect: "error",

@@ -41,8 +41,6 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
         }
         if (page < pages) MessageTone.INFO.send(player, "还有更多会话", action("下一页", "/ebai sessions ${page + 1}"))
     }
-    @CommandHandler(path = "/easybuildai status", description = "列出自己的建筑会话", permission = "easybuildai.command.sessions", allowConsole = false)
-    fun statusList(player: Player) = sessions(player)
     @CommandHandler(path = "/easybuildai name <uuid>", description = "打开建筑命名铁砧", permission = "easybuildai.command.name", allowConsole = false)
     fun nameAnvil(player: Player, uuid: SessionRef) {
         val session = store.find(uuid.id)

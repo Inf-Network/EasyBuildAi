@@ -56,7 +56,7 @@ async function createInstance(name) {
     await mkdir(data, { recursive: true });
     await copyFile(eulaFile, join(dir, "eula.txt"));
     await copyFile(worldEdit, join(dir, "plugins/worldedit.jar"));
-    await copyFile("build/libs/EasyBuildAi-1.1.0.jar", join(dir, "plugins/EasyBuildAi.jar"));
+    await copyFile("build/libs/EasyBuildAi-1.1.1.jar", join(dir, "plugins/EasyBuildAi.jar"));
     const state = { name, dir, data, id: randomUUID(), backend: await reservePort(), game: await reservePort(), drop: false, received: [], keys: new Set(), logs: [] };
     const proxy = createServer(async (req, res) => {
         try {
@@ -83,9 +83,8 @@ async function createInstance(name) {
     });
     state.proxy = proxy;
     if (previewBenchmark) {
-        state.preview = await reservePort();
         proxy.on("upgrade", (req, client, head) => {
-            const upstream = tcpConnect(state.preview, "127.0.0.1", () => {
+            const upstream = tcpConnect(state.backend, "127.0.0.1", () => {
                 upstream.write(`${req.method} ${req.url} HTTP/1.1\r\n${req.rawHeaders.flatMap((v, i, a) => i % 2 ? [] : [`${v}: ${a[i + 1]}`]).join("\r\n")}\r\n\r\n`);
                 upstream.write(head);
                 client.pipe(upstream).pipe(client);
@@ -113,7 +112,7 @@ async function createInstance(name) {
 async function start(state, approval) {
     await writeFile(join(state.data, "config.yml"),
         `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  max-column-samples: 16\n  interval-millis: 2000\n  chunks-per-tick: 1\n` +
-        (previewBenchmark ? `world-preview:\n  enabled: true\n  port: ${state.preview}\n  send-concurrency: 2\n` : ""));
+        (previewBenchmark ? `world-preview:\n  send-concurrency: 2\n` : ""));
     state.logs = [];
     state.process = spawn(join(process.env.JAVA_HOME, "bin/java"), [
         "-Xms256M", "-Xmx768M", "-jar", spigot, "nogui",
@@ -184,9 +183,13 @@ async function pair(state, client, tool) {
     const code = await message(client, /配对码 ([\w-]{32})/, () => client.bot.chat("/ebai help"));
     assert(client.inbox.slice(start).some(entry => entry.toString().includes("本服连接地址：" + state.url)),
         "The help message must show the configured address directly");
-    const install = /(npx --yes @infnetwork\/easybuildai-mcp@1\.1\.0)/;
+    const install = /(npx --yes @infnetwork\/easybuildai-mcp@1\.1\.1)/;
     assert(client.inbox.slice(start).some(entry => findString(entry.json, install)),
         "The help message must offer the full MCP launch command");
+    assert(client.inbox.slice(start).some(entry => entry.toString().includes("复制安装并配对提示词")),
+        "The help message must show the install-prompt button");
+    assert(!client.inbox.slice(start).some(entry => entry.toString().includes("npx --yes")),
+        "The install command must be in the clipboard prompt, not in visible chat");
     const result = await message(client, /(\/(?:easybuildai|ebai) key confirm [\w-]+)/, () => {
         state.pair = tool("pair", { server: state.url, code });
     });
@@ -468,7 +471,7 @@ try {
     const checkpointB = await tool("commit", { work_ref: refB, message: "P5 B" });
     async function statusAction(client, id, state, command) {
         const start = client.inbox.length;
-        await message(client, state, () => client.bot.chat("/ebai status " + id));
+        await message(client, state, () => client.bot.chat("/ebai status " + id + " chat"));
         const action = client.inbox.slice(start).map(entry =>
             findString(entry.json, new RegExp("(/ebai " + command + " " + id + ")"))).find(Boolean);
         assert.equal(action, "/ebai " + command + " " + id);

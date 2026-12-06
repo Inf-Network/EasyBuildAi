@@ -1,7 +1,15 @@
 # Use HTTPS for remote access, or http://127.0.0.1:20382 for local development.
 public-base-url: ''
-# Forward only /v1/ requests from that base URL to this loopback port.
+# Forward /v1/ HTTP and WebSocket requests from that base URL to this loopback port.
 pairing-port: 20382
+tls:
+  # auto: 无路径 HTTPS 地址自动生成证书；反代终止 TLS 时显式用 off。
+  # self-signed: 自动生成；pkcs12: 自备证书。
+  mode: 'auto'
+  # 仅内置 HTTPS 使用。对外直连时设为服务端网卡地址或 0.0.0.0。
+  bind-address: '127.0.0.1'
+  # 相对于插件数据目录，也可用绝对路径。密码由 EBAI_TLS_KEYSTORE_PASSWORD 提供。
+  keystore: 'tls/server.p12'
 # Generated on first enable. Keep stable and distinct across servers.
 server-id: ''
 # 施工选区上限，包含两端坐标。
@@ -39,8 +47,7 @@ world-read:
   chunks-per-tick: 1
   tick-budget-millis: 2
 world-preview:
-  enabled: false
-  port: 20383 # 仅监听 127.0.0.1，反代公开 /v1/preview
+  enabled: true # /v1/preview 与配对和施工共用 pairing-port
   snapshot-interval-ticks: 4
   send-concurrency: 1 # 全服后台发送作业并发数，范围 1–8
   bytes-per-second: 131072 # 全服预览数据的发送预算

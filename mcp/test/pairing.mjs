@@ -49,7 +49,7 @@ try {
         const proxy = createServer(tls, (req, res) => {
             const downstream = http({ hostname: "127.0.0.1", port, path: req.url, method: req.method,
                 headers: req.headers }, (upstream) => {
-                res.writeHead(upstream.statusCode, upstream.headers);
+                res.writeHead(upstream.statusCode, { ...upstream.headers, connection: "close" });
                 upstream.pipe(res);
             });
             downstream.on("error", () => res.destroy());
@@ -65,13 +65,13 @@ try {
             String(port), address, location, id], { stdio: ["pipe", "pipe", "inherit"] });
         children.push(child);
         const command = lines(child);
-        return { address, id, port, command, player: await command() };
+        return { address, id, port, proxy, command, player: await command() };
     }
     const first = await backend();
     const second = await backend();
     const local = await backend(true);
     const mcp = spawn(process.execPath, [fileURLToPath(new URL("../dist/index.js", import.meta.url))], {
-        env: { ...process.env, HOME: temp, NODE_EXTRA_CA_CERTS: cert },
+    env: { ...process.env, HOME: temp },
         stdio: ["pipe", "pipe", "inherit"],
     });
     children.push(mcp);
@@ -91,7 +91,8 @@ try {
     async function tool(name, args, expected) {
         const result = await call("tools/call", { name, arguments: args });
         assert.deepEqual(result.structuredContent, { status: expected });
-        assert.deepEqual(result.content, [{ type: "text", text: expected }]);
+        if (expected === "failed") assert.equal(result.isError, true);
+        else assert.deepEqual(result.content, [{ type: "text", text: expected }]);
     }
     for (const server of [first, second, local]) {
         const args = { server: server.address };
@@ -141,6 +142,21 @@ try {
     await first.command("revoke");
     assert.equal((await post(first, "/v1/connect", revoked, proof(first, revoked))).status, 403);
     await tool("pair_status", { server: second.address }, "connected");
+    const renewed = join(temp, "renewed.pem");
+    execFileSync("openssl", ["req", "-x509", "-new", "-key", key, "-days", "2", "-subj", "/CN=localhost",
+        "-addext", "subjectAltName=IP:127.0.0.1", "-out", renewed], { stdio: "ignore" });
+    second.proxy.setSecureContext({ ...tls, cert: await readFile(renewed) });
+    await tool("pair_status", { server: second.address }, "connected");
+
+    const changedKey = join(temp, "changed-key.pem");
+    const changedCert = join(temp, "changed-cert.pem");
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", changedKey, "-out", changedCert],
+        { stdio: "ignore" });
+    second.proxy.setSecureContext({ key: await readFile(changedKey), cert: await readFile(changedCert) });
+    const changed = await call("tools/call", { name: "pair_status", arguments: { server: second.address } });
+    assert.equal(changed.isError, true);
+    assert.match(changed.content[0].text, /TLS public key changed/);
     console.log("P1 integration: MCP stdio, two HTTPS servers and local HTTP, pairing, persistence, expiration and replay checks passed");
 } finally {
     await Promise.all(children.map((child) => {

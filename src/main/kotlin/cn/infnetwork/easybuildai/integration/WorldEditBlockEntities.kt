@@ -13,6 +13,7 @@ import org.enginehub.linbus.tree.LinCompoundTag
 import org.enginehub.linbus.tree.LinListTag
 import org.enginehub.linbus.tree.LinRootEntry
 import org.enginehub.linbus.tree.LinTag
+import org.enginehub.linbus.tree.LinTagType
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -74,9 +75,21 @@ internal object WorldEditBlockEntities {
         BukkitAdapter.adapt(block.world).getFullBlock(position(block)).nbt?.let(::stored)
 
     fun write(block: Block, data: BlockData, nbt: String?) {
+        val world = BukkitAdapter.adapt(block.world)
+        val position = position(block)
         val state = BukkitAdapter.adapt(data)
-        val base = if (nbt == null) state.toBaseBlock() else state.toBaseBlock(decodeStored(nbt))
-        BukkitAdapter.adapt(block.world).setBlock(position(block), base, SideEffectSet.none())
+        val base = if (nbt == null) state.toBaseBlock() else {
+            val payload = payloadOnly(decodeStored(nbt))
+            // Initialize the target type so the server supplies its block entity ID.
+            // Several block types share an ID, and FAWE requires it when applying NBT.
+            if (block.type != data.material) block.setBlockData(data, false)
+            val id = requireNotNull(world.getFullBlock(position).nbt?.findTag("id", LinTagType.stringTag())?.value()) {
+                "无法读取目标方块实体类型，可回滚"
+            }
+            state.toBaseBlock(payload.toBuilder().putString("id", id)
+                .putInt("x", block.x).putInt("y", block.y).putInt("z", block.z).build())
+        }
+        world.setBlock(position, base, SideEffectSet.none())
     }
 
     fun contains(actual: String, requested: String): Boolean =
