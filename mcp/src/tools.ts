@@ -3,7 +3,7 @@ import { z } from "zod/v4";
 import { generate, planSchema, sessionCoordinate } from "./recipe.js";
 import { operation, retryRequest, useSession, listSessions } from "./construction.js";
 import { exportBuild } from "./export.js";
-import { previewFor, stopPreview } from "./preview.js";
+import { previewFor, refreshPreview, stopPreview, type View } from "./preview.js";
 import { renderWorld } from "./preview-render.js";
 
 const wrap = async (fn: () => Promise<unknown>) => {
@@ -32,11 +32,12 @@ export function registerConstruction(mcp: McpServer) {
     const previewRef = z.object({ work_ref: z.uuid() });
     const coordinate = z.number().min(-120_000_000).max(120_000_000);
     const position = z.tuple([coordinate, coordinate, coordinate]);
+    const coverage = (view: View) => ({ ready_sections: view.sections.size - view.refreshing.size,
+        total_sections: view.total, sequence: view.sequence, compressed_bytes: view.received });
     const previewStatus = async (work_ref: string) => {
         const { socket, view } = await previewFor(work_ref);
         if (socket.readyState !== WebSocket.OPEN) throw Error("Preview disconnected; retry to resubscribe");
-        return { view, status: { ready_sections: view.sections.size - view.refreshing.size, total_sections: view.total,
-            sequence: view.sequence, compressed_bytes: view.received } };
+        return { view, status: coverage(view) };
     };
     mcp.registerTool("preview_status", {
         description: "Check live preview coverage for a construction session. Opens or reconnects the background subscription as needed.",
@@ -45,6 +46,13 @@ export function registerConstruction(mcp: McpServer) {
     mcp.registerTool("preview_stop", {
         description: "Close the live preview subscription and release its local memory.", inputSchema: previewRef,
     }, ({ work_ref }) => wrap(async () => { await stopPreview(work_ref); return { stopped: true }; }));
+    mcp.registerTool("preview_refresh", {
+        description: "Discard cached world data and start a fresh preview subscription for this session. Use after WorldEdit or other changes that did not reach the cache. Poll preview_status for coverage. Only loaded chunks are captured.",
+        inputSchema: previewRef,
+    }, ({ work_ref }) => wrap(async () => {
+        const { view } = await refreshPreview(work_ref);
+        return { ...coverage(view), refreshing: view.sections.size < view.total };
+    }));
     mcp.registerTool("render_world", {
         description: "Render the in-memory snapshot as a voxel PNG. Coordinates are relative to the session origin. Optional simulated blocks show local AI construction, rollback, or restore predictions and do not change the world. Missing sections are not verified air.",
         inputSchema: previewRef.extend({

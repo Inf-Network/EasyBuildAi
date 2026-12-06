@@ -113,7 +113,7 @@ async function createInstance(name) {
 async function start(state, approval) {
     await writeFile(join(state.data, "config.yml"),
         `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  max-column-samples: 16\n  interval-millis: 2000\n  chunks-per-tick: 1\n` +
-        (previewBenchmark ? `world-preview:\n  enabled: true\n  port: ${state.preview}\n` : ""));
+        (previewBenchmark ? `world-preview:\n  enabled: true\n  port: ${state.preview}\n  send-concurrency: 2\n` : ""));
     state.logs = [];
     state.process = spawn(join(process.env.JAVA_HOME, "bin/java"), [
         "-Xms256M", "-Xmx768M", "-jar", spigot, "nogui",
@@ -326,11 +326,30 @@ async function benchmarkPreview() {
         const status = await preview();
         return status.sequence === expanded.sequence + 36 && status.ready_sections === 180 && status;
     }, "preview coverage after same-section expansion", 20000);
-    await tool("preview_stop", { work_ref });
-    await delay(300);
-    const reconnected = await preview();
+    await command("setblock 33 81 0 minecraft:gold_block", /Changed the block/);
+    const camera = { position: [63, 69, 34], target: [65.5, 65.5, 32.5] };
+    const stale = await tool("render_world", { work_ref, camera });
+    const reconnected = await tool("preview_refresh", { work_ref });
     assert.equal(reconnected.total_sections, refreshed.total_sections);
-    assert(reconnected.ready_sections < complete.ready_sections, "Reconnect starts a fresh snapshot");
+    assert.equal(reconnected.refreshing, true);
+    assert(reconnected.sequence < refreshed.sequence, "Refresh starts a fresh subscription");
+    const otherSession = await message(player, new RegExp("施工会话 (" + uuidPattern + ")"), () => {
+        player.bot.chat("//pos1 -32,16,32");
+        player.bot.chat("//pos2 31,159,47");
+        player.bot.chat("/ebai start");
+    });
+    const other = await tool("use_session", { server: state.url, uuid: otherSession });
+    const secondPreview = await until(async () => {
+        const status = await tool("preview_status", { work_ref: other.work_ref });
+        return status.ready_sections === status.total_sections && status;
+    }, "second concurrent preview", 30000);
+    assert.equal(secondPreview.sequence, 36);
+    await until(async () => {
+        const status = await preview();
+        return status.ready_sections === status.total_sections;
+    }, "refreshed preview", 55000);
+    const fresh = await tool("render_world", { work_ref, camera });
+    assert.notEqual(fresh.content[1].data, stale.content[1].data, "Refresh picks up the out-of-band block change");
     console.log(JSON.stringify({ baseline, baselineCpu, baselineSeconds, warm, warmCpu, warmSeconds, during,
         readySeconds, complete, expansion: { expanded, refreshed }, edits: { timings, elapsedMs: editsElapsedMs,
             bytes: edited.compressed_bytes - complete.compressed_bytes, frames: edited.sequence - complete.sequence, tick: editTicks } }, null, 2));

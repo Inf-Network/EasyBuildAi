@@ -11,7 +11,9 @@ export type View = {
     sections: Map<string, Section>;
     refreshing: Set<string>;
 };
-const subscriptions = new Map<string, Promise<{ socket: WebSocket; view: View }>>();
+type Subscription = { socket: WebSocket; view: View };
+const subscriptions = new Map<string, Promise<Subscription>>();
+const refreshes = new Map<string, Promise<Subscription>>();
 const scope = (work: Work) => `${work.server}|${work.serverId}|${work.player}|${work.session}`;
 
 export function ingest(view: View, compressed: ArrayBuffer) {
@@ -87,6 +89,10 @@ function applyCoverage(view: View | undefined, message: string): View {
 }
 
 export async function subscribe(work: Work) {
+    return refreshes.get(scope(work)) ?? startSubscription(work);
+}
+
+async function startSubscription(work: Work) {
     const id = scope(work);
     const existing = subscriptions.get(id);
     if (existing) return existing;
@@ -151,8 +157,37 @@ export async function previewFor(ref: string) {
 
 export async function stopPreview(ref: string) {
     const id = scope(await readWork(ref));
+    const current = refreshes.get(id) ?? subscriptions.get(id);
+    if (current) await closeSubscription((await current).socket);
+}
+
+async function closeSubscription(socket: WebSocket) {
+    if (socket.readyState === WebSocket.CLOSED) return;
+    await new Promise<void>((resolve, reject) => {
+        const deadline = setTimeout(() => {
+            socket.removeEventListener("close", closed);
+            reject(Error("Preview connection did not close in time"));
+        }, 6000);
+        function closed() { clearTimeout(deadline); resolve(); }
+        socket.addEventListener("close", closed, { once: true });
+        socket.close();
+    });
+}
+
+export async function refreshPreview(ref: string) {
+    const work = await readWork(ref);
+    const id = scope(work);
+    const refresh = refreshes.get(id);
+    if (refresh) return refresh;
     const current = subscriptions.get(id);
-    if (current) (await current).socket.close();
+    const pending = (async () => {
+        const previous = await current?.catch(() => undefined);
+        if (previous) await closeSubscription(previous.socket);
+        return startSubscription(work);
+    })();
+    refreshes.set(id, pending);
+    try { return await pending; }
+    finally { refreshes.delete(id); }
 }
 
 export function worldBlock(view: View, x: number, y: number, z: number): string | undefined {
