@@ -8,7 +8,7 @@
 ./gradlew clean check shadowJar
 ```
 
-Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-1.0.0.jar`
+Windows 使用 `gradlew.bat clean check shadowJar`。将 `build/libs/EasyBuildAi-1.1.0.jar`
 放入服务端 `plugins/` 后重启服务器。`-plain.jar` 不包含运行依赖，不能用于安装。`-api.jar` 仅供第三方插件编译依赖，也不用于安装。
 
 ## 本地开发服
@@ -86,7 +86,7 @@ EasyBuildAi 首次启用时自动生成并保存自己的 `server-id`，即使�
 在运行 AI 客户端的电脑上安装 Node.js 24 或更高版本。在客户端添加 stdio MCP 服务器，命令为 `npx`，参数如下：
 
 ```json
-["--yes", "@infnetwork/easybuildai-mcp@1.0.0"]
+["--yes", "@infnetwork/easybuildai-mcp@1.1.0"]
 ```
 
 从源码运行时，在仓库根目录执行 `npm ci --prefix mcp && npm run build --prefix mcp`，

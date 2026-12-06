@@ -25,7 +25,7 @@ npx --yes @infnetwork/easybuildai-mcp
 }
 ```
 
-如需固定版本，将包名改为 `@infnetwork/easybuildai-mcp@1.0.0`。使用 JavaScript 配方和导出功能时，macOS 需要系统自带的 `sandbox-exec`，Linux 需要 `/usr/bin/bwrap`（Bubblewrap）。
+如需固定版本，将包名改为 `@infnetwork/easybuildai-mcp@1.1.0`。使用 JavaScript 配方和导出功能时，macOS 需要系统自带的 `sandbox-exec`，Linux 需要 `/usr/bin/bwrap`（Bubblewrap）。
 
 ## 配对和施工
 

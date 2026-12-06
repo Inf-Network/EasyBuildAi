@@ -8,7 +8,7 @@ import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import java.util.concurrent.CompletableFuture
 
-private const val MCP_INSTALL_COMMAND = "npx --yes @infnetwork/easybuildai-mcp@1.0.0"
+private const val MCP_INSTALL_COMMAND = "npx --yes @infnetwork/easybuildai-mcp@1.1.0"
 private const val PAIR_PERMISSION = "easybuildai.command.pair"
 
 internal class PairingCommands(
