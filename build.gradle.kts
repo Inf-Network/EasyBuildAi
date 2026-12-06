@@ -39,6 +39,7 @@ dependencies {
     implementation("org.postgresql:postgresql:42.7.7")
     implementation("org.xerial:sqlite-jdbc:3.50.3.0")
     implementation("com.google.code.gson:gson:2.13.2")
+    implementation("net.kyori:adventure-nbt:4.26.1")
     implementation(kotlin("stdlib"))
     implementation(kotlin("reflect"))
     implementation("com.mojang:brigadier:1.0.18")
@@ -75,6 +76,8 @@ tasks.shadowJar {
     relocate("cc.vastsea.zrll.commandSystem", "cn.infnetwork.easybuildai.lib.commandSystem")
     relocate("com.google.gson", "cn.infnetwork.easybuildai.lib.gson")
     relocate("com.mojang.brigadier", "cn.infnetwork.easybuildai.lib.brigadier")
+    relocate("net.kyori.adventure.nbt", "cn.infnetwork.easybuildai.lib.nbt")
+    relocate("net.kyori.examination", "cn.infnetwork.easybuildai.lib.examination")
 }
 
 tasks.build { dependsOn(tasks.shadowJar) }

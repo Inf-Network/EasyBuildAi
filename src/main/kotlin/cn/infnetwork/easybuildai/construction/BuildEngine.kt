@@ -83,7 +83,7 @@ internal class BuildEngine(
             val key = chunk(session, b)
             if (chunk != null && chunk != key) break
             chunk = key
-            require(!world.read(session, b).blockEntity) { "目标包含不能可靠恢复的现有方块实体；整单未写入" }
+            require(!world.read(session, b).unrestorable) { "目标包含不能可靠恢复的现有方块实体；整单未写入" }
             world.canonical(b.state)
             validation++; count++
         }
@@ -100,7 +100,7 @@ internal class BuildEngine(
             val block = current.blocks[current.cursor + count]
             if (chunk(session, block) != first) break
             val observed = world.read(session, block)
-            require(!observed.blockEntity) { "目标出现方块实体，已停止后续批次" }
+            require(!observed.unrestorable) { "目标出现方块实体，已停止后续批次" }
             val expected = current.expected[block.key()]
             if (expected != null && expected != observed.state) conflicts++
             else changes.add(Change(block, observed.state, block.state))
@@ -122,10 +122,10 @@ internal class BuildEngine(
         while (applied < changes.size && count < maxBlocks && System.nanoTime() - started < budgetNanos) {
             val change = changes[applied]
             val observed = world.read(session, change.block)
-            if (observed.blockEntity || observed.state != change.before) preparedConflicts++
+            if (observed.unrestorable || observed.state != change.before) preparedConflicts++
             else {
-                world.write(session, change.block, change.after)
-                appliedChanges.add(change)
+                val after = world.write(session, change.block, change.after)
+                appliedChanges.add(change.copy(after = after))
             }
             applied++; count++
         }
@@ -181,8 +181,11 @@ internal class BuildEngine(
         }
     }
     private fun fail(current: BuildTask, failure: Exception) {
-        prepared = null
-        complete(current.copy(state = "FAILED", error = (failure.cause?.message ?: failure.message ?: "施工失败").take(256)))
+        val confirmed = if (prepared != null) appliedChanges.toList() else emptyList()
+        val confirmedKeys = confirmed.mapTo(hashSetOf()) { it.block.key() }
+        complete(current.copy(state = "FAILED", journal = current.journal + confirmed,
+            pending = current.pending.filterNot { it.block.key() in confirmedKeys },
+            error = (failure.cause?.message ?: failure.message ?: "施工失败").take(256)))
     }
     override fun close() { stopped = true; world.release() }
 }

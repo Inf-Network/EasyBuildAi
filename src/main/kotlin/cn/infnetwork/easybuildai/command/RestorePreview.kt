@@ -3,6 +3,7 @@ package cn.infnetwork.easybuildai.command
 import cn.infnetwork.easybuildai.chat.MessageAction
 import cn.infnetwork.easybuildai.chat.MessageTone
 import net.md_5.bungee.api.chat.ClickEvent
+import cn.infnetwork.easybuildai.construction.BlockPayload
 import cn.infnetwork.easybuildai.construction.Change
 import cn.infnetwork.easybuildai.session.BuildSession
 import org.bukkit.Bukkit
@@ -82,7 +83,8 @@ internal class RestorePreview(private val plugin: JavaPlugin) : Listener {
                     if (!world.isChunkLoaded(x shr 4, z shr 4) || y !in world.minHeight until world.maxHeight) return@repeat
                     val block = world.getBlockAt(x, y, z)
                     if (block.blockData.asString != change.before || block.state is TileState) return@repeat
-                    val state = runCatching { data.getOrPut(change.after) { Bukkit.createBlockData(change.after) } }.getOrNull()
+                    val target = BlockPayload.state(change.after)
+                    val state = runCatching { data.getOrPut(target) { Bukkit.createBlockData(target) } }.getOrNull()
                         ?: return@repeat
                     val location = block.location
                     player.sendBlockChange(location, state)

@@ -6,6 +6,9 @@ import {
     NbtShort,
     NbtByteArray,
     NbtIntArray,
+    NbtList,
+    NbtString,
+    NbtTag,
     BlockState,
 } from "@mattzh72/lodestone";
 import { homedir } from "node:os";
@@ -13,6 +16,14 @@ import { join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type { BlockPlan } from "./recipe.js";
+
+function entityTag(snbt: string): NbtCompound {
+    const tag = NbtTag.fromString(snbt);
+    if (!(tag instanceof NbtCompound) || !/^minecraft:[a-z0-9_]+$/.test(tag.getString("id")))
+        throw Error('Block entity export requires a vanilla id in its NBT (for example "minecraft:chest")');
+    for (const key of ["x", "y", "z"]) tag.delete(key);
+    return tag;
+}
 
 export async function exportBuild(
     plan: BlockPlan & { size: [number, number, number] },
@@ -30,6 +41,7 @@ export async function exportBuild(
                 [b.x, b.y, b.z],
                 state.getName(),
                 state.getProperties(),
+                b.nbt ? entityTag(b.nbt) : undefined,
             );
         }
         bytes = structure.writeNbt({ dataVersion: 4671, compression: "gzip" });
@@ -56,6 +68,17 @@ export async function exportBuild(
         for (const [state, index] of palette) pal.set(state, new NbtInt(index));
         blocks.set("Palette", pal);
         blocks.set("Data", new NbtByteArray(data));
+        const entities = plan.blocks.flatMap(b => {
+            if (!b.nbt) return [];
+            const data = entityTag(b.nbt);
+            const id = data.getString("id");
+            data.delete("id");
+            return [new NbtCompound()
+                .set("Id", new NbtString(id))
+                .set("Pos", new NbtIntArray([b.x, b.y, b.z]))
+                .set("Data", data)];
+        });
+        if (entities.length) blocks.set("BlockEntities", new NbtList(entities));
         schematic.set("Version", new NbtInt(3));
         schematic.set("DataVersion", new NbtInt(4671));
         schematic.set("Width", new NbtShort(width));

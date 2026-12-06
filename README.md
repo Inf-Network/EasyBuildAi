@@ -105,6 +105,8 @@ P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP
 验签、挑战过期和并发重放。游戏内点击确认仍须在实际 Spigot 服务端验收。
 
 
+方块实体可在施工计划中携带 SNBT。自定义 NBT 默认要求 OP（`easybuildai.command.block-nbt`）。见[方块实体与 NBT](docs/construction.zh-CN.md#方块实体与-nbt)。
+
 ## P2：圈地与开工审批
 
 完成配对后，在**当前世界**使用 WorldEdit 的长方体选区（`//sel cuboid`），用 `//pos1` 和

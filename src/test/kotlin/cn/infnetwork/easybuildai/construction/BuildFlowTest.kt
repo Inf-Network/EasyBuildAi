@@ -24,9 +24,10 @@ class BuildFlowTest {
         override fun canonical(state: String): String { require(state in setOf("minecraft:stone", "minecraft:air", "minecraft:dirt")); return state }
         override fun validate(session: BuildSession) = Unit
         override fun read(session: BuildSession, block: Voxel) = ObservedBlock(blocks[block.key()] ?: "minecraft:air", block.key() == tile)
-        override fun write(session: BuildSession, block: Voxel, state: String) {
+        override fun write(session: BuildSession, block: Voxel, state: String): String {
             check(writes < failAfter) { "simulated interruption" }
             blocks[block.key()] = state; writes++
+            return state
         }
         override fun release() = Unit
     }

@@ -383,7 +383,48 @@ try {
     const lookedUp = await tool("session", { work_ref: acrossWork.work_ref });
     assert.deepEqual(lookedUp.world_origin, [15, 80, 0]);
     assert.deepEqual(lookedUp.relative_bounds, { min: [-1, 0, 0], max: [5, 4, 0] });
-    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen, admin purge, async snapshots across two chunks, and fixed-origin expansion.");
+    const ref = acrossWork.work_ref;
+    const tilePlan = nbt => ({ version: 1, blocks: [{ x: 0, y: 1, z: 0, state: "minecraft:chest", nbt }] });
+    const contents = count => `{Items:[{Slot:0b,id:"minecraft:stone",count:${count}}]}`;
+    const consoleCommand = async (cmd, matcher) => {
+        const start = b.logs.length;
+        b.process.stdin.write(cmd + "\n");
+        await until(() => b.logs.slice(start).some(line => matcher.test(line)), cmd);
+    };
+    const readCount = count => consoleCommand("data get block 15 81 0 Items[0].count", new RegExp("block data: " + count + "$"));
+    await consoleCommand("deop P5Builder", /Made P5Builder no longer a server operator/);
+    assert.match(await tool("plan", { work_ref: ref, plan: tilePlan(contents(3)) }, true), /缺少写入方块实体 NBT 的权限/);
+    await consoleCommand("op P5Builder", /Made P5Builder a server operator/);
+    await tool("plan", { work_ref: ref, plan: tilePlan("{broken") }, true);
+    await tool("plan", { work_ref: ref, plan: { version: 1, blocks: [{ x: 0, y: 1, z: 0, state: "minecraft:stone", nbt: "{}" }] } }, true);
+    const chestPlan = await tool("plan", { work_ref: ref, plan: tilePlan(contents(3)) });
+    const chestTask = await tool("execute", { work_ref: ref, plan_id: chestPlan.plan_id });
+    await completed(tool, ref, chestTask.task_id);
+    await readCount(3);
+    const chestCommit = await tool("commit", { work_ref: ref, message: "chest contents" });
+    const changedChest = await tool("plan_recipe", {
+        work_ref: ref, offset: [0, 1, 0],
+        recipe: 'export default api => { const s = api.createStructure([1,1,1]); const n = api.createBlockNbt({Items:[{Slot:new api.NbtByte(0),id:"minecraft:stone",count:7}]}); api.setBlock(s,[0,0,0],"minecraft:chest",undefined,n); return s; }',
+    });
+    const changedChestTask = await tool("execute", { work_ref: ref, plan_id: changedChest.plan_id });
+    await completed(tool, ref, changedChestTask.task_id);
+    await readCount(7);
+    const restoredChest = await tool("restore", { work_ref: ref, commit_id: chestCommit.commit_id });
+    await completed(tool, ref, restoredChest.task_id);
+    await readCount(3);
+    await consoleCommand("data modify block 15 81 0 Items[0].count set value 5", /Modified block data/);
+    const rolledChest = await tool("rollback", { work_ref: ref, task_id: restoredChest.task_id });
+    assert.equal((await completed(tool, ref, rolledChest.task_id)).conflicts, 1);
+    await readCount(5);
+    const coverChest = await tool("plan", { work_ref: ref,
+        plan: { version: 1, blocks: [{ x: 0, y: 1, z: 0, state: "minecraft:stone" }] } });
+    const coverTask = await tool("execute", { work_ref: ref, plan_id: coverChest.plan_id });
+    await completed(tool, ref, coverTask.task_id);
+    await consoleCommand("execute if block 15 81 0 minecraft:stone", /Test passed/);
+    const recoveredChest = await tool("rollback", { work_ref: ref, task_id: coverTask.task_id });
+    await completed(tool, ref, recoveredChest.task_id);
+    await readCount(5);
+    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen, admin purge, async snapshots across two chunks, fixed-origin expansion, and block-entity NBT restore/rollback.");
 } finally {
     await stop(mcp);
     for (const state of servers) {

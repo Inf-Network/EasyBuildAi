@@ -35,12 +35,14 @@ internal class BuildRuntime(
     private var reading: CompletableFuture<JsonObject>? = null
     private var readTimer: BukkitTask? = null
     private val nextRead = mutableMapOf<UUID, Long>()
+    private var authorizedNbtTask: UUID? = null
     private var authorizedTask: Pair<UUID, Pair<String, Long>>? = null
     private val engine = BuildEngine(store, world, io, ::authorize,
         plugin.config.getInt("build.blocks-per-tick", 128), plugin.config.getLong("build.tick-budget-millis", 3) * 1000000,
         { task, session ->
             val binding = requireNotNull(pairing?.binding(task.actor)) { "配对已撤销" }
             require(authorizedTask == (task.id to binding)) { "配对授权已变化" }
+            if (task.id == authorizedNbtTask) requireNbtPermission(task.actor)
             permission(task.actor, if (task.kind == "BUILD") "execute" else "restore", session)
         })
     private val timer: BukkitTask
@@ -96,6 +98,10 @@ internal class BuildRuntime(
         "restore", "rollback" -> "easybuildai.command.restore"
         else -> "easybuildai.command.build"
     }
+    private fun requireNbtPermission(actor: UUID) {
+        require(Bukkit.getPlayer(actor)?.hasPermission("easybuildai.command.block-nbt") == true) { "缺少写入方块实体 NBT 的权限" }
+    }
+
     private fun authorize(task: BuildTask, session: BuildSession): CompletableFuture<Unit> = onMain {
         permission(task.actor, if (task.kind == "BUILD") "execute" else "restore", session)
         world.validate(session)
@@ -110,6 +116,9 @@ internal class BuildRuntime(
                 if (task.kind == "BUILD") require(current.state == "ACTIVE") { "会话已收尾" }
                 permission(task.actor, if (task.kind == "BUILD") "execute" else "restore", current)
                 require(!store.conflicts(current.world, current.areas, current.id)) { "区域被其他会话占用" }
+                val needsNbt = task.blocks.any { BlockPayload.nbt(it.state) != null }
+                if (needsNbt) requireNbtPermission(task.actor)
+                authorizedNbtTask = task.id.takeIf { needsNbt }
                 authorizedTask = task.id to binding
                 Unit
             }
@@ -125,12 +134,14 @@ internal class BuildRuntime(
             }
         }
 
-    private fun compilePlan(session: BuildSession, input: JsonObject): CompletableFuture<Plan> =
+    private fun compilePlan(actor: UUID, session: BuildSession, input: JsonObject): CompletableFuture<Plan> =
         onIo { compiler.compile(session, input) { it } }.thenCompose { plan ->
             val states = plan.blocks.map { it.state }.distinct()
             val canonical = linkedMapOf<String, String>()
             val done = CompletableFuture<Unit>()
+            val needsNbt = states.any { BlockPayload.nbt(it) != null }
             onMain {
+                if (needsNbt) requireNbtPermission(actor)
                 var cursor = 0
                 object : org.bukkit.scheduler.BukkitRunnable() {
                     override fun run() {
@@ -188,7 +199,7 @@ internal class BuildRuntime(
             permission(actor, action, session)
             session
         }.thenCompose { initial ->
-            val planFuture = if (action == "plan") compilePlan(initial, input.getAsJsonObject("plan"))
+            val planFuture = if (action == "plan") compilePlan(actor, initial, input.getAsJsonObject("plan"))
                 else CompletableFuture.completedFuture(null)
             planFuture.thenCompose { plan -> CompletableFuture.supplyAsync({
                 val service = requireNotNull(pairing)
