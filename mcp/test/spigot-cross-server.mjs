@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { connect as tcpConnect } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,6 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 
 const [spigot, worldEdit, eulaFile, mineflayerModule] = process.argv.slice(2).map(p => resolve(p));
+const previewBenchmark = process.env.EBAI_PREVIEW_BENCHMARK === "1";
 assert(mineflayerModule && process.env.JAVA_HOME,
     "Usage: JAVA_HOME=... node mcp/test/spigot-cross-server.mjs SPIGOT WORLDEDIT EULA MINEFLAYER_ENTRY");
 assert.match(await readFile(eulaFile, "utf8"), /^eula=true\s*$/m);
@@ -80,6 +82,19 @@ async function createInstance(name) {
         }
     });
     state.proxy = proxy;
+    if (previewBenchmark) {
+        state.preview = await reservePort();
+        proxy.on("upgrade", (req, client, head) => {
+            const upstream = tcpConnect(state.preview, "127.0.0.1", () => {
+                upstream.write(`${req.method} ${req.url} HTTP/1.1\r\n${req.rawHeaders.flatMap((v, i, a) => i % 2 ? [] : [`${v}: ${a[i + 1]}`]).join("\r\n")}\r\n\r\n`);
+                upstream.write(head);
+                client.pipe(upstream).pipe(client);
+            });
+            upstream.on("error", () => client.destroy());
+            client.on("error", () => upstream.destroy());
+            client.on("close", () => upstream.destroy());
+        });
+    }
     state.url = address(await listen(proxy));
     servers.push(state);
     const offline = createHash("md5").update("OfflinePlayer:P5Builder").digest();
@@ -97,7 +112,8 @@ async function createInstance(name) {
 }
 async function start(state, approval) {
     await writeFile(join(state.data, "config.yml"),
-        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  max-column-samples: 16\n  interval-millis: 2000\n  chunks-per-tick: 1\n`);
+        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  max-column-samples: 16\n  interval-millis: 2000\n  chunks-per-tick: 1\n` +
+        (previewBenchmark ? `world-preview:\n  enabled: true\n  port: ${state.preview}\n` : ""));
     state.logs = [];
     state.process = spawn(join(process.env.JAVA_HOME, "bin/java"), [
         "-Xms256M", "-Xmx768M", "-jar", spigot, "nogui",
@@ -160,7 +176,7 @@ async function startMcp() {
     return async (name, args, expectError = false) => {
         const result = await rpc("tools/call", { name, arguments: args });
         assert.equal(Boolean(result.isError), expectError, JSON.stringify(result));
-        return expectError ? result.content[0].text : result.structuredContent ?? JSON.parse(result.content[0].text);
+        return expectError ? result.content[0].text : name === "render_world" ? result : result.structuredContent ?? JSON.parse(result.content[0].text);
     };
 }
 async function pair(state, client, tool) {
@@ -200,7 +216,121 @@ async function checkBlock(state, material) {
     await until(() => state.logs.slice(start).find(line => line.includes("Test passed")), state.name + " world block");
 }
 
+async function benchmarkPreview() {
+    const state = await createInstance("preview");
+    await start(state, "allow");
+    const tool = await startMcp();
+    const player = await connect(state);
+    await pair(state, player, tool);
+    const command = async (cmd, pattern) => {
+        const start = state.logs.length;
+        state.process.stdin.write(cmd + "\n");
+        return until(() => state.logs.slice(start).find(line => pattern.test(line)), pattern.toString());
+    };
+    const tick = () => command("tick query", /Percentiles: P50:/);
+    const cpu = async () => {
+        const { stdout } = await promisify(execFile)("ps", ["-o", "time=", "-p", String(state.process.pid)]);
+        return stdout.trim().split(":").reduce((n, part) => n * 60 + Number(part), 0);
+    };
+    await command("tp P5Builder 0 82 0", /Teleported/);
+    await command("gamemode creative P5Builder", /Creative Mode/);
+    await command("fill -32 80 -32 31 80 31 minecraft:stone", /Successfully filled/);
+    if (process.env.EBAI_PREVIEW_DENSE === "1") {
+        await message(player, /(First position set|worldedit\.selection\.cuboid\.explain\.primary)/i, () => player.bot.chat("//pos1 -32,16,-32"));
+        await message(player, /(Second position set|worldedit\.selection\.cuboid\.explain\.secondary)/i, () => player.bot.chat("//pos2 31,79,31"));
+        player.bot.chat("//set stone,dirt,oak_planks,white_wool,red_wool,green_wool,blue_wool,gold_block");
+        await until(() => player.bot.blockAt(player.bot.entity.position.offset(0, -3, 0))?.name !== "air", "dense terrain reaches game client");
+    }
+    if (process.env.EBAI_PREVIEW_DENSE !== "1") {
+        await message(player, /(First position set|worldedit\.selection\.cuboid\.explain\.primary)/i, () => player.bot.chat("//pos1 -32,16,-32"));
+    }
+    await message(player, /(Second position set|worldedit\.selection\.cuboid\.explain\.secondary)/i, () => player.bot.chat("//pos2 31,159,31"));
+    const session = await message(player, new RegExp("施工会话 (" + uuidPattern + ")"), () => player.bot.chat("/ebai start"));
+    await delay(5200);
+    const sample = await cpu();
+    const baselineStart = performance.now();
+    const baseline = [];
+    for (let i = 0; i < 3; i++) { await delay(5100); baseline.push(await tick()); }
+    const baselineCpu = await cpu() - sample;
+    const baselineSeconds = (performance.now() - baselineStart) / 1000;
+    const warmCpuStart = await cpu();
+    const warmStart = performance.now();
+    const { work_ref } = await tool("use_session", { server: state.url, uuid: session });
+    const preview = () => tool("preview_status", { work_ref });
+    const warm = [];
+    for (let i = 0; i < 3; i++) { await delay(5100); warm.push(await tick()); }
+    const during = await preview();
+    const warmCpu = await cpu() - warmCpuStart;
+    const warmSeconds = (performance.now() - warmStart) / 1000;
+    const complete = await until(async () => {
+        const status = await preview();
+        return status.ready_sections === status.total_sections && status;
+    }, "preview coverage", 50000);
+    const readySeconds = (performance.now() - warmStart) / 1000;
+    const first = await tool("render_world", { work_ref });
+    const second = await tool("render_world", { work_ref, camera: { position: [85, 175, 110], target: [32, 65, 32] } });
+    assert.equal(first.content[1].mimeType, "image/png");
+    assert.notEqual(first.content[1].data, second.content[1].data);
+    assert.equal((await preview()).compressed_bytes, complete.compressed_bytes);
+    const Item = (await import(pathToFileURL(resolve(mineflayerModule, "../../prismarine-item/index.js")))).default("1.21.11");
+    const { Vec3 } = (await import(pathToFileURL(resolve(mineflayerModule, "../../vec3/index.js")))).default;
+    const item = new Item(player.bot.registry.itemsByName.gold_block.id, 64);
+    await player.bot.creative.setInventorySlot(36, item);
+    const floor = new Vec3(1, 80, 0);
+    const above = floor.offset(0, 1, 0);
+    const timings = [];
+    let previous = complete.sequence;
+    const editsStarted = performance.now();
+    for (let i = 0; i < 6; i++) {
+        for (const edit of [() => player.bot.placeBlock(player.bot.blockAt(floor), new Vec3(0, 1, 0)),
+            () => player.bot.dig(player.bot.blockAt(above))]) {
+            const started = performance.now();
+            await edit();
+            const status = await until(async () => {
+                const current = await preview();
+                return current.sequence > previous && current;
+            }, "player edit reached MCP", 5000);
+            previous = status.sequence;
+            timings.push(Math.round(performance.now() - started));
+        }
+    }
+    const edited = await preview();
+    const editsElapsedMs = performance.now() - editsStarted;
+    const editTicks = await tick();
+    const simulated_plan = { version: 1, blocks: [{ x: 33, y: 65, z: 32, state: "minecraft:gold_block" }] };
+    const checkpoint = await tool("commit", { work_ref });
+    const planned = await tool("plan", { work_ref, plan: simulated_plan });
+    const task = await tool("execute", { work_ref, plan_id: planned.plan_id });
+    await completed(tool, work_ref, task.task_id);
+    const simulated = await tool("render_world", { work_ref, simulated_plan,
+        camera: { position: [35, 69, 34], target: [33.5, 65.5, 32.5] } });
+    const actualCache = await tool("render_world", { work_ref, camera: simulated.structuredContent.camera });
+    assert.notEqual(simulated.content[1].data, actualCache.content[1].data);
+    assert.equal((await preview()).sequence, edited.sequence, "AI construction must not send an incremental frame");
+    const rolled = await tool("rollback", { work_ref, task_id: task.task_id });
+    await completed(tool, work_ref, rolled.task_id);
+    const builtAgain = await tool("plan", { work_ref, plan: simulated_plan });
+    const nextTask = await tool("execute", { work_ref, plan_id: builtAgain.plan_id });
+    await completed(tool, work_ref, nextTask.task_id);
+    const restored = await tool("restore", { work_ref, commit_id: checkpoint.commit_id });
+    await completed(tool, work_ref, restored.task_id);
+    assert.equal((await preview()).sequence, edited.sequence, "AI rollback and restore must not send incremental frames");
+    await tool("preview_stop", { work_ref });
+    await delay(300);
+    const reconnected = await preview();
+    assert.equal(reconnected.total_sections, complete.total_sections);
+    assert(reconnected.ready_sections < complete.ready_sections, "Reconnect starts a fresh snapshot");
+    console.log(JSON.stringify({ baseline, baselineCpu, baselineSeconds, warm, warmCpu, warmSeconds, during,
+        readySeconds, complete, edits: { timings, elapsedMs: editsElapsedMs,
+            bytes: edited.compressed_bytes - complete.compressed_bytes, frames: edited.sequence - complete.sequence, tick: editTicks } }, null, 2));
+    await message(player, /(已撤销 EasyBuildAi 配对)/, () => player.bot.chat("/ebai key revoke"));
+    await delay(200);
+    await tool("preview_status", { work_ref }, true);
+}
+
 try {
+    if (previewBenchmark) await benchmarkPreview();
+    else {
     const [a, b] = [await createInstance("a"), await createInstance("b")];
     await start(a, "allow");
     await start(b, "deny");
@@ -425,6 +555,7 @@ try {
     await completed(tool, ref, recoveredChest.task_id);
     await readCount(5);
     console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen, admin purge, async snapshots across two chunks, fixed-origin expansion, and block-entity NBT restore/rollback.");
+    }
 } finally {
     await stop(mcp);
     for (const state of servers) {

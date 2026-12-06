@@ -3,6 +3,8 @@ import { z } from "zod/v4";
 import { generate, planSchema, sessionCoordinate } from "./recipe.js";
 import { operation, retryRequest, useSession, listSessions } from "./construction.js";
 import { exportBuild } from "./export.js";
+import { previewFor, stopPreview } from "./preview.js";
+import { renderWorld } from "./preview-render.js";
 
 const wrap = async (fn: () => Promise<unknown>) => {
     try {
@@ -27,6 +29,40 @@ const wrap = async (fn: () => Promise<unknown>) => {
     }
 };
 export function registerConstruction(mcp: McpServer) {
+    const previewRef = z.object({ work_ref: z.uuid() });
+    const coordinate = z.number().min(-120_000_000).max(120_000_000);
+    const position = z.tuple([coordinate, coordinate, coordinate]);
+    const previewStatus = async (work_ref: string) => {
+        const { socket, view } = await previewFor(work_ref);
+        if (socket.readyState !== WebSocket.OPEN) throw Error("Preview disconnected; retry to resubscribe");
+        return { view, status: { ready_sections: view.sections.size, total_sections: view.total,
+            sequence: view.sequence, compressed_bytes: view.received } };
+    };
+    mcp.registerTool("preview_status", {
+        description: "Check live preview coverage for a construction session. Opens or reconnects the background subscription as needed.",
+        inputSchema: previewRef,
+    }, ({ work_ref }) => wrap(async () => (await previewStatus(work_ref)).status));
+    mcp.registerTool("preview_stop", {
+        description: "Close the live preview subscription and release its local memory.", inputSchema: previewRef,
+    }, ({ work_ref }) => wrap(async () => { await stopPreview(work_ref); return { stopped: true }; }));
+    mcp.registerTool("render_world", {
+        description: "Render the in-memory snapshot as a voxel PNG. Coordinates are relative to the session origin. Optional simulated blocks show local AI construction, rollback, or restore predictions and do not change the world. Missing sections are not verified air.",
+        inputSchema: previewRef.extend({
+            camera: z.object({ position, target: position, fov: z.number().min(15).max(100).default(45) }).optional(),
+            simulated_plan: planSchema.optional(),
+        }),
+    }, async ({ work_ref, camera, simulated_plan }) => {
+        try {
+            const { view, status } = await previewStatus(work_ref);
+            if (!view.sections.size) throw Error("Preview is still warming up; poll preview_status");
+            const rendered = renderWorld(view, camera, simulated_plan?.blocks);
+            const metadata = { ...status, camera: rendered.camera, simulated_blocks: simulated_plan?.blocks.length ?? 0 };
+            return { structuredContent: metadata, content: [
+                { type: "text" as const, text: JSON.stringify(metadata) },
+                { type: "image" as const, mimeType: "image/png", data: rendered.image.toString("base64") },
+            ] };
+        } catch (error) { return wrap(async () => { throw error; }); }
+    });
     mcp.registerTool(
         "use_session",
         {

@@ -157,3 +157,8 @@ ServicesManager 注册，不应在正式服启用。多服务顺序和拒绝后�
 `./gradlew postgresIntegration constructionIntegration`。隔离 Paper 实服烟测入口为
 `mcp/test/paper-smoke.py --help`，需要已接受的 EULA、本地测试 PostgreSQL、Paper 1.21.11、
 WorldEdit 7.4.2 和缓存依赖；只修改临时测试世界。
+
+## P7：MCP 世界预览
+
+服务端可选启用 `world-preview.enabled`。MCP 在绑定活动工程后预热方块缓存，用 `render_world`
+选择相机和渲染 PNG。配置、权限、部署和性能数据见 [P7 世界预览](docs/world-preview.zh-CN.md)。

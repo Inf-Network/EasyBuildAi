@@ -1,0 +1,50 @@
+# P7 MCP 世界预览
+
+服务端配置 `world-preview.enabled: true` 后重启。将公开地址子路径下的 `/v1/preview` 作为
+WebSocket 路由转发到 `127.0.0.1:20383/v1/preview`，保留 HTTP Upgrade。远程入口使用 WSS，
+本地回环测试可用 WS。其余 `/v1/` 路由继续使用原配对端口。预览端口可用 `world-preview.port`
+调整。客户端使用同一分支构建的 MCP 和 Node.js 24 或更高版本。
+
+在线工程所有者需要配对和 `easybuildai.preview` 权限。`use_session` 或 `resume_session` 在后台预热，
+`preview_status` 显示已就绪和总区块段数量，`preview_stop` 关闭订阅并释放缓存。`render_world` 返回
+384 × 288 的方块示意 PNG。省略相机时按工程边界取景，也可以指定相对工程原点的
+`camera.position`、`camera.target` 和垂直视角 `camera.fov`。`simulated_plan` 用显式给出的方块状态
+叠加推演施工、回滚或恢复，可用空气表示移除。画面采用单色方块和方向光照。
+
+方块数据只来自获批区域内已加载的区块。缺失区块段计入总覆盖范围，相机可以在工程外取景。
+服务端监听玩家放置和挖掘，合并同一坐标的人工改动。WorldEdit、流体等其他操作可通过
+`preview_stop` 后重新订阅来刷新。断线后下次调用预览工具会重订阅并重建快照。
+
+默认全服每 4 tick 最多采一个区块快照，后台以 zstd 级别 1 编码。全服预览载荷预算默认为
+128 KiB/s，每条方块消息最多表示 4,096 个位置。长 tick、施工和 P6 读取期间让出采集机会。
+服务端最多接受 8 个活动预览订阅，MCP 进程最多缓存 2 个会话，每个会话的估算缓存上限为 96 MiB。
+
+## 隔离 Spigot 实测
+
+Apple M2 Max，Spigot 1.21.11，JDK 21，WorldEdit 7.4.2，1 个 Mineflayer 玩家。工程大小为
+64 × 144 × 64（589,824 格，144 个区块段）。密集场景将其中 262,144 格填成随机分布的 8 种方块。
+同一进程先测无订阅，再测预热。各阶段取三次 `tick query`，每次覆盖最近 100 tick。表中为三次
+读数的中位数，CPU 为 JVM 进程累计 CPU 秒除以墙钟秒，百分比以单核为基准。
+
+| 密集场景 | P50 | P95 | P99 | JVM CPU |
+| --- | ---: | ---: | ---: | ---: |
+| 无订阅 | 1.9 ms | 2.5 ms | 5.7 ms | 6.7% |
+| 预热 | 1.8 ms | 3.3 ms | 7.0 ms | 8.9% |
+| 变化 | −0.1 ms | +0.8 ms | +1.3 ms | +2.2 个百分点 |
+
+密集场景在 29.1 秒补齐，zstd 载荷为 158,811 字节，平均约 5.3 KiB/s。12 次人工放置和挖掘
+合计发送 672 字节，延迟中位数约 204 ms，最大 767 ms，含机器人操作与 100 ms 轮询间隔。
+换相机及 AI 施工、回滚和恢复均观测到零额外方块帧。载荷统计不含 WS、TCP 和 TLS 开销。
+同尺寸稀疏场景在 28.8 秒内发送 7,658 字节，两个阶段 JVM 均使用约 8.9% 的单核 CPU。
+三次读数的 P95 中位数从 3.9 ms 变为 3.7 ms，P99 中位数从 6.2 ms 变为 15.1 ms，
+预热单窗口最高 P99 为 24.8 ms。两组短测的尾延迟波动明显。
+这是单玩家本地短测，多订阅、高负荷生产服和公网 WSS 的表现仍待测量。
+
+在仓库根目录复跑，依次传入 Spigot JAR、WorldEdit JAR、已接受的 EULA 和 Mineflayer 入口文件。
+
+```sh
+npm run build --prefix mcp
+./gradlew clean check shadowJar
+EBAI_PREVIEW_BENCHMARK=1 EBAI_PREVIEW_DENSE=1 node mcp/test/spigot-cross-server.mjs \
+  "$SPIGOT_JAR" "$WORLDEDIT_JAR" "$TEST_EULA" "$MINEFLAYER_ENTRY"
+```

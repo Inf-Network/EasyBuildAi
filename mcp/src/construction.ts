@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { binding, digest, identity } from "./identity.js";
+import { subscribe } from "./preview.js";
 
 export const worldReadGuidance =
     'For terrain height, slopes, and foundations, call read_heightmap first. ' +
@@ -94,6 +95,7 @@ export async function useSession(server: string, session: string, resume = false
     );
     const work_ref = randomUUID();
     await save(join(root, work_ref + ".work"), work);
+    if (snapshot.world_preview === true) void subscribe(work).catch(() => {});
     return {
         work_ref,
         ...snapshot,
