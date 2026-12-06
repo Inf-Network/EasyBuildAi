@@ -148,13 +148,25 @@ internal class BuildOperations(val store: SessionStore) {
         require(!store.busy(id)) { "会话仍有任务，请等待任务结束后再删除" }
         db.deleteSession(id, source)
     }
+    fun finishInactive(idleDays: Long, now: Long = System.currentTimeMillis()): List<UUID> = db.transaction {
+        if (idleDays <= 0) return@transaction emptyList()
+        require(idleDays <= 365000) { "自动结束天数过大" }
+        val expired = idleSessions("ACTIVE", idleDays, now)
+        expired.forEach { store.save(it.copy(state = "CLOSED", activity = now)) }
+        expired.map { it.id }
+    }
+
     fun clean(retentionDays: Long, now: Long = System.currentTimeMillis()): List<UUID> = db.transaction {
         if (retentionDays <= 0) return@transaction emptyList()
         require(retentionDays <= 365000) { "保留天数过大" }
-        val expired = store.all().filter { now - it.activity > retentionDays * 86400000L && !store.busy(it.id) }
+        val expired = idleSessions("CLOSED", retentionDays, now)
         expired.forEach { delete(it.id, "retention") }
         expired.map { it.id }
     }
+    private fun idleSessions(state: String, days: Long, now: Long) = store.all().filter {
+        it.state == state && now - it.activity >= days * 86400000L && !store.busy(it.id)
+    }
+
     private fun enqueue(task: BuildTask): JsonObject {
         db.put("task", task.id, task.session, task)
         touch(task.session)

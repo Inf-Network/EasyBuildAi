@@ -24,8 +24,9 @@ build:
   blocks-per-tick: 128
   tick-budget-millis: 3
 session-history:
-  # 0 或留空关闭自动清理；正整数才启用。
-  retention-days: 0
+  # 0 或留空关闭对应规则；正整数表示闲置天数。
+  auto-finish-days: 0 # 自动结束无任务的活动工程，保留历史。
+  retention-days: 0 # 只永久清理已结束且无任务的工程。
 # P6：相对坐标闭区间，只读取施工范围内的世界方块。
 world-read:
   max-volume: 65536

@@ -36,16 +36,26 @@ internal class BuildRuntime(
             permission(task.actor, if (task.kind == "BUILD") "execute" else "restore", session)
         })
     private val timer: org.bukkit.scheduler.BukkitTask
+    private val lifecycleTimer: org.bukkit.scheduler.BukkitTask?
     @Volatile private var closed = false
     init {
+        val finishKey = "session-history.auto-finish-days"
+        val idleDays = HistoryRetention.parse(plugin.config.get(finishKey), finishKey)
+        val retention = HistoryRetention.parse(plugin.config.get("session-history.retention-days"))
         engine.recover()
         timer = plugin.server.scheduler.runTaskTimer(plugin, Runnable { engine.tick() }, 1, 1)
-        val retention = HistoryRetention.parse(plugin.config.get("session-history.retention-days"))
-        plugin.server.scheduler.runTaskTimerAsynchronously(plugin, Runnable {
-            if (!closed) try {
-                operations.clean(retention).forEach { plugin.logger.info("已自动清理建筑会话 $it") }
-            } catch (failure: Exception) { plugin.logger.warning("建筑历史清理失败（${failure.javaClass.simpleName}）") }
-        }, 1200, 72000)
+        lifecycleTimer = if (idleDays == 0L && retention == 0L) null else {
+            plugin.server.scheduler.runTaskTimer(plugin, Runnable {
+                onIo {
+                    val now = System.currentTimeMillis()
+                    operations.finishInactive(idleDays, now).forEach { plugin.logger.info("已自动结束建筑会话 $it") }
+                    operations.clean(retention, now).forEach { plugin.logger.info("已自动永久清理建筑会话 $it") }
+                }.exceptionally { failure ->
+                    plugin.logger.warning("建筑会话到期处理失败（${failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName}）")
+                    null
+                }
+            }, 1200, 72000)
+        }
     }
     fun <T> onIo(action: () -> T): CompletableFuture<T> = CompletableFuture.supplyAsync(action, io)
 
@@ -286,6 +296,7 @@ internal class BuildRuntime(
         reading?.completeExceptionally(IllegalStateException("插件正在关闭"))
         reading = null
         timer.cancel()
+        lifecycleTimer?.cancel()
         engine.close()
         io.shutdown()
         if (!io.awaitTermination(5, TimeUnit.SECONDS)) io.shutdownNow()

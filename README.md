@@ -143,7 +143,7 @@ ServicesManager 注册，不应在正式服启用。多服务顺序和拒绝后�
 施工前重新审批并预检整单，写入前持久记录原状态和拟写入状态。
 中断任务可查询和回滚，提交历史支持 checkpoint 回溯，保留后续人工修改并报告冲突。
 存在未确认的崩溃批次时，先回滚对应任务再保存 checkpoint，避免把未确认的方块记作完成。
-历史默认无限期保留，只有管理员明确配置正整数天数才自动清理。
+工程不会默认自动结束，历史也会一直保留。管理员可分别配置 `session-history.auto-finish-days` 和 `session-history.retention-days`，让闲置工程先结束，再按已结束工程的保留期永久清理。
 
 `/ebai sessions` 提供名称、活跃状态、查看、点击传送和命名入口；`/ebai name <uuid> <名称>` 可直接改名。
 完整命令、权限、MCP 参数、recipe 示例和清理配置见 [P3 使用说明](docs/construction.zh-CN.md)。
