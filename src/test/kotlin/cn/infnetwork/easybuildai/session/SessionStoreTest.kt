@@ -33,6 +33,8 @@ class SessionStoreTest {
         assertNull(restored.create(player, server, world, region))
         assertTrue(Files.exists(directory.resolve("sessions.properties.db")))
         val prompt = session.prompt("https://build.example.net/ebai")
+        assertTrue(prompt.contains("@infnetwork/easybuildai-mcp"))
+        assertTrue(session.resumePrompt("https://build.example.net/ebai", "尚无任务").contains("@infnetwork/easybuildai-mcp"))
         assertTrue(prompt.contains("https://build.example.net/ebai"))
         assertTrue(prompt.contains(session.id.toString()))
         assertTrue(prompt.contains("施工完成后请告知我。"))

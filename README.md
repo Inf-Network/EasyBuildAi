@@ -113,7 +113,7 @@ MCP 首次连接时验证证书的主机名和有效期，再将自签名证书�
 
 从源码运行时，在仓库根目录执行 `npm ci --prefix mcp && npm run build --prefix mcp`，
 然后用 `node <EasyBuildAi 的绝对路径>/mcp/dist/index.js` 启动。
-在游戏中执行 `/ebai help` 可直接查看并复制当前服务器的连接地址。把配对指引交给 AI 后，
+在游戏中执行 `/ebai help` 查看当前服务器的连接地址。点击「复制安装并配对提示词」并发给 AI 后，
 回游戏点击确认。AI 可用 `pair_status` 查看确认结果，
 `pair_status` 同时验证连通性。首次确认连接成功后，在线玩家会收到连接完成提示。
 连接指引和配对命令使用 `easybuildai.command.pair` 权限，默认开放给所有玩家。玩家可用 `/ebai key revoke`

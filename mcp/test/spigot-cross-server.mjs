@@ -186,6 +186,10 @@ async function pair(state, client, tool) {
     const install = /(npx --yes @infnetwork\/easybuildai-mcp@1\.1\.0)/;
     assert(client.inbox.slice(start).some(entry => findString(entry.json, install)),
         "The help message must offer the full MCP launch command");
+    assert(client.inbox.slice(start).some(entry => entry.toString().includes("复制安装并配对提示词")),
+        "The help message must show the install-prompt button");
+    assert(!client.inbox.slice(start).some(entry => entry.toString().includes("npx --yes")),
+        "The install command must be in the clipboard prompt, not in visible chat");
     const result = await message(client, /(\/(?:easybuildai|ebai) key confirm [\w-]+)/, () => {
         state.pair = tool("pair", { server: state.url, code });
     });

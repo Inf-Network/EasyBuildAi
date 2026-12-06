@@ -27,12 +27,12 @@ internal data class BuildSession(
     }
 
     fun resumePrompt(publicUrl: String, progress: String): String =
-        "请用 EasyBuildAi Builder MCP 的 use_session（mode=resume）恢复 $publicUrl 上的施工会话 $id。" +
+        "请用 @infnetwork/easybuildai-mcp 的 use_session（mode=resume）恢复 $publicUrl 上的施工会话 $id。" +
             "请用 MCP 的 status 工具查询当前获批施工范围。" +
             "任务状态：$progress。请先恢复并检查原计划与任务状态，避免重复施工。"
 
     fun prompt(publicUrl: String): String =
-        "请用已注册的 EasyBuildAi Builder MCP 工具在 $publicUrl 的施工会话 $id 中建造。" +
+        "请用已注册的 @infnetwork/easybuildai-mcp 工具在 $publicUrl 的施工会话 $id 中建造。" +
             "请先用 use_session 绑定工程，再用 MCP 的 status 工具查询当前获批施工范围。工程使用固定原点的相对坐标。" +
             "请在这个范围内生成施工计划，提交后开始分批施工，告诉我进度。" +
             "施工完成后请告知我。我的建造需求是："
