@@ -73,7 +73,7 @@ try:
     saved_log = repo / 'build/paper-smoke.log'; saved_log.write_text(text)
     if 'EBAI_P3_PAPER_SMOKE_PASS' not in text or 'EBAI_P3_PAPER_SMOKE_FAIL' in text or 'Error occurred while enabling EasyBuildAi' in text:
         print(text[-16000:]); raise RuntimeError(f'Paper smoke failed; log: {saved_log}')
-    print('Paper 1.21.11 + WorldEdit 7.4.2 + PostgreSQL: plugin startup, real block states, checkpoint restoration, human-edit conflict, tile-entity preflight, finish and .schem read PASS', flush=True)
+    print('Paper 1.21.11 + WorldEdit 7.4.2 + PostgreSQL: plugin startup, real block states, checkpoint restoration, human-edit conflict, protected block-entity preflight, finish and .schem read PASS', flush=True)
 finally:
     if process and process.poll() is None: process.kill(); process.wait()
     for name in reversed(created): sql(f'DROP DATABASE {name} WITH (FORCE)')

@@ -47,6 +47,9 @@ permissions:
   easybuildai.command.reopen:
     description: 重新审批并开启自己已结束的施工会话
     default: true
+  easybuildai.command.block-nbt:
+    description: 提交自定义方块实体 NBT 或执行写入方块实体 NBT 的任务
+    default: op
   easybuildai.command.commit:
     description: 保存建筑提交
     default: true

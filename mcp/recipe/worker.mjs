@@ -19,7 +19,6 @@ if (
 if (structure.getBlocks().length > 32768) throw Error("Too many blocks");
 structure.updateBlockStates();
 const blocks = structure.getBlocks().map((block) => {
-    if (block.nbt) throw Error("Block entities are not supported");
     const [x, y, z] = block.pos;
     if (
         ![x, y, z].every(Number.isSafeInteger) ||
@@ -29,6 +28,8 @@ const blocks = structure.getBlocks().map((block) => {
     const state = block.state.toString();
     if (!state.startsWith("minecraft:"))
         throw Error("Only vanilla blocks supported");
-    return { x, y, z, state };
+    if (block.nbt != null && !(block.nbt instanceof api.NbtCompound))
+        throw Error("Block entity NBT must be an NbtCompound");
+    return { x, y, z, state, ...(block.nbt ? { nbt: block.nbt.toString() } : {}) };
 });
 await writeFile(outputPath, JSON.stringify({ version: 1, size, blocks }));

@@ -16,7 +16,7 @@ internal class PlanCompiler(private val maxBlocks: Int, private val maxChunks: I
         val cache = hashMapOf<String, String>()
         val result = blocks.map {
             val b = it.asJsonObject
-            require(b.keySet() == setOf("x", "y", "z", "state")) { "不支持实体、方块实体或未知字段" }
+            require(b.keySet() - "nbt" == setOf("x", "y", "z", "state")) { "不支持实体或未知字段" }
             fun coordinate(key: String): Int {
                 val value = b.get(key)
                 require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber && value.asString.matches(Regex("0|-?[1-9][0-9]{0,9}"))) { "坐标必须是整数" }
@@ -25,8 +25,18 @@ internal class PlanCompiler(private val maxBlocks: Int, private val maxChunks: I
             val x = coordinate("x"); val y = coordinate("y"); val z = coordinate("z")
             require(session.containsRelative(x, y, z)) { "计划超出会话范围" }
             val state = b.get("state").asString
-            require(state.length <= 512 && state.startsWith("minecraft:")) { "仅支持原版方块状态" }
-            val voxel = Voxel(x, y, z, cache.getOrPut(state) { canonical(state) })
+            require(state.length <= 512 && state.startsWith("minecraft:") && state.none(Char::isISOControl)) { "仅支持原版方块状态" }
+            require(!BlockPayload.protected(state)) { "不能施工命令方块或结构控制方块" }
+            val nbt = b.get("nbt")?.let {
+                require(it.isJsonPrimitive && it.asJsonPrimitive.isString) { "nbt 必须是 SNBT 字符串" }
+                it.asString.also { text ->
+                    require(text.isNotBlank() && text.toByteArray(Charsets.UTF_8).size <= BlockPayload.MAX_PLAN_NBT_BYTES) {
+                        "单个方块实体 NBT 必须为 1–16384 字节"
+                    }
+                }
+            }
+            val payload = if (nbt == null) state else BlockPayload.withNbt(state, "snbt:$nbt")
+            val voxel = Voxel(x, y, z, cache.getOrPut(payload) { canonical(payload) })
             require(seen.add(voxel.key())) { "计划坐标重复" }
             voxel
         }.sortedWith(compareBy<Voxel> { (session.region.minX() + it.x) shr 4 }

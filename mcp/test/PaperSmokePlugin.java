@@ -76,13 +76,13 @@ public final class PaperSmokePlugin extends JavaPlugin {
                             check(world.getBlockAt(0,128,0).getType()==Material.GOLD_BLOCK,"manual change preserved");
                             check(world.getBlockAt(2,128,0).getType()==Material.AIR,"later added block removed");
                             check(operations.tasks(session.getId()).getLast().getConflicts()==1,"conflict reported");
-                            // A new session checks whole-plan preflight against a real chest.
+                            // A new session checks whole-plan preflight against a protected command block.
                             session=store.create(UUID.randomUUID(),UUID.randomUUID(),world.getUID(),new BuildRegion(16,128,0,23,135,7));
-                            world.getBlockAt(17,128,0).setType(Material.CHEST,false);
+                            world.getBlockAt(17,128,0).setType(Material.COMMAND_BLOCK,false);
                             plan(List.of(new Voxel(0,0,0,"minecraft:stone"),new Voxel(1,0,0,"minecraft:stone")));stage=3;
                         }
                         case 3 -> {
-                            check(operations.tasks(session.getId()).getLast().getState().equals("FAILED"),"tile entity rejected");
+                            check(operations.tasks(session.getId()).getLast().getState().equals("FAILED"),"protected block entity rejected");
                             check(world.getBlockAt(16,128,0).getType()==Material.AIR,"preflight zero writes");
                             plan(List.of(new Voxel(5,0,0,"minecraft:stone"),new Voxel(6,0,0,"minecraft:dirt")));stage=4;
                         }

@@ -19,6 +19,7 @@ export const voxelSchema = z.strictObject({
     y: sessionCoordinate,
     z: sessionCoordinate,
     state: z.string().min(1).max(512).startsWith("minecraft:"),
+    nbt: z.string().min(1).refine(value => Buffer.byteLength(value) <= 16384, "Block entity NBT exceeds 16384 bytes").optional(),
 });
 export const planSchema = z.strictObject({
     version: z.literal(1),

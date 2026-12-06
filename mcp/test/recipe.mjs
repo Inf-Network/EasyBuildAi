@@ -59,7 +59,7 @@ test("recipe loops and symmetry produce sparse relative block plan; exports pres
         }
     }
 });
-test("recipe cannot access a private file, signer, network, child process or block entity", async () => {
+test("recipe cannot access a private file, signer, network, or child process", async () => {
     const temp = await mkdtemp(join(tmpdir(), "ebai-secret-"));
     const secret = join(temp, "secret");
     await writeFile(secret, "private-test-content");
@@ -68,12 +68,32 @@ test("recipe cannot access a private file, signer, network, child process or blo
         `import fs from 'node:fs'; export default api=>{fs.readFileSync(${JSON.stringify(new URL("../dist/identity.js", import.meta.url).pathname)});return api.createStructure([1,1,1]);}`,
         `export default async api=>{await fetch('https://example.com');return api.createStructure([1,1,1]);}`,
         `import{execSync}from'node:child_process';export default api=>{execSync('echo forbidden');return api.createStructure([1,1,1]);}`,
-        `export default api=>{const s=api.createStructure([1,1,1]);api.setBlock(s,[0,0,0],'minecraft:chest',undefined,api.createBlockNbt({id:'minecraft:chest'}));return s;}`,
     ];
     try {
         for (const source of cases) await assert.rejects(generate(source));
     } finally {
         await rm(temp, { recursive: true, force: true });
+    }
+});
+test("typed block entity NBT survives recipe generation and both exports", async () => {
+    const plan = await generate(`export default api => {
+        const s = api.createStructure([2,1,1]);
+        const nbt = api.createBlockNbt({id:"minecraft:chest",Items:[{Slot:new api.NbtByte(0),id:"minecraft:stone",count:3}]});
+        api.setBlock(s,[1,0,0],"minecraft:chest",undefined,nbt);
+        return s;
+    }`);
+    assert.match(plan.blocks[0].nbt, /"minecraft:stone"/);
+    for (const format of ["nbt", "schem"]) {
+        const result = await exportBuild(plan, format, "tile");
+        try {
+            const file = NbtFile.read(await readFile(result.path));
+            const entity = format === "nbt"
+                ? Structure.fromNbt(file.root).getBlock([1, 0, 0]).nbt
+                : file.root.getCompound("Schematic").getCompound("Blocks").getList("BlockEntities").getCompound(0).getCompound("Data");
+            assert.equal(entity.getList("Items").getCompound(0).getNumber("count"), 3);
+        } finally {
+            await rm(result.path, { force: true });
+        }
     }
 });
 test("recipe outside bounds and infinite loop are rejected", async () => {

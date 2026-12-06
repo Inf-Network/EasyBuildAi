@@ -66,7 +66,7 @@ export function registerConstruction(mcp: McpServer) {
         "plan",
         {
             description:
-                "Submit a complete version-1 block plan using fixed-origin relative coordinates, which may be negative. Call session for the current relative_regions; every block must belong to at least one approved region. Explicit air clears blocks; omitted coordinates stay untouched. Returns plan_id, no world writes.",
+                "Submit a complete version-1 block plan using fixed-origin relative coordinates, which may be negative. Call session for the current relative_regions; every block must belong to at least one approved region. Supported block entities can carry optional nbt as a SNBT compound string; this needs server permission. Explicit air clears blocks; omitted coordinates stay untouched. Returns plan_id, no world writes.",
             inputSchema: z.object({ work_ref: z.uuid(), plan: planSchema }),
         },
         ({ work_ref, plan }) =>
@@ -76,7 +76,7 @@ export function registerConstruction(mcp: McpServer) {
         "plan_recipe",
         {
             description:
-                "Default building workflow: run a JavaScript recipe in an OS sandbox using the Minecraft Builder/Lodestone api. Recipe coordinates stay local and nonnegative. Set offset to place recipe-local (0,0,0) at any signed coordinate in the approved relative_regions returned by session. Only block data is submitted; no NBT file. Then execute the returned plan_id.",
+                "Default building workflow: run a JavaScript recipe in an OS sandbox using the Minecraft Builder/Lodestone api. Recipe coordinates stay local and nonnegative. Set offset to place recipe-local (0,0,0) at any signed coordinate in the approved relative_regions returned by session. For block entity data use api.createBlockNbt and pass it as the fifth argument to api.setBlock. Only block data is submitted; no NBT file. Then execute the returned plan_id.",
             inputSchema: z.object({
                 work_ref: z.uuid(),
                 recipe: z.string().min(1).max(262144),
@@ -86,8 +86,8 @@ export function registerConstruction(mcp: McpServer) {
         ({ work_ref, recipe, offset = [0, 0, 0] }) =>
             wrap(async () => {
                 const generated = await generate(recipe);
-                const plan = planSchema.parse({ version: 1, blocks: generated.blocks.map(({ x, y, z, state }) => ({
-                    x: x + offset[0], y: y + offset[1], z: z + offset[2], state,
+                const plan = planSchema.parse({ version: 1, blocks: generated.blocks.map(({ x, y, z, ...block }) => ({
+                    ...block, x: x + offset[0], y: y + offset[1], z: z + offset[2],
                 })) });
                 return operation(work_ref, { action: "plan", plan });
             }),

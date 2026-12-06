@@ -34,7 +34,7 @@ class ConstructionHarness {
                 }
                 public void validate(BuildSession s) {}
                 public ObservedBlock read(BuildSession s, Voxel b) { return new ObservedBlock(cells.getOrDefault(b.key(), "minecraft:air"), false); }
-                public void write(BuildSession s, Voxel b, String state) { cells.put(b.key(), state); }
+                public String write(BuildSession s, Voxel b, String state) { cells.put(b.key(), state); return state; }
                 public void release() {}
             };
             var engine = new BuildEngine(store, world, io, (task, s) -> CompletableFuture.completedFuture(kotlin.Unit.INSTANCE),
