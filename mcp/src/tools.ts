@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod/v4";
-import { generate, planSchema } from "./recipe.js";
+import { generate, planSchema, sessionCoordinate } from "./recipe.js";
 import { operation, retryRequest, useSession, listSessions } from "./construction.js";
 import { exportBuild } from "./export.js";
 
@@ -50,8 +50,8 @@ export function registerConstruction(mcp: McpServer) {
     }, ({ server, uuid }) => wrap(() => useSession(server, uuid, true)));
     const readBounds = z.object({
         work_ref: z.uuid(),
-        min_x: z.int().nonnegative(), min_y: z.int().nonnegative(), min_z: z.int().nonnegative(),
-        max_x: z.int().nonnegative(), max_y: z.int().nonnegative(), max_z: z.int().nonnegative(),
+        min_x: sessionCoordinate, min_y: sessionCoordinate, min_z: sessionCoordinate,
+        max_x: sessionCoordinate, max_y: sessionCoordinate, max_z: sessionCoordinate,
         step: z.int().positive(),
     });
     mcp.registerTool("read_heightmap", {
@@ -66,7 +66,7 @@ export function registerConstruction(mcp: McpServer) {
         "plan",
         {
             description:
-                "Submit a complete version-1 relative block plan. Explicit air clears blocks; omitted coordinates stay untouched. Returns plan_id, no world writes.",
+                "Submit a complete version-1 block plan using fixed-origin relative coordinates, which may be negative. Call session for the current relative_regions; every block must belong to at least one approved region. Explicit air clears blocks; omitted coordinates stay untouched. Returns plan_id, no world writes.",
             inputSchema: z.object({ work_ref: z.uuid(), plan: planSchema }),
         },
         ({ work_ref, plan }) =>
@@ -76,19 +76,20 @@ export function registerConstruction(mcp: McpServer) {
         "plan_recipe",
         {
             description:
-                "Default building workflow: run a JavaScript recipe in an OS sandbox using the Minecraft Builder/Lodestone api. Only block data is submitted; no NBT file. Then execute the returned plan_id.",
+                "Default building workflow: run a JavaScript recipe in an OS sandbox using the Minecraft Builder/Lodestone api. Recipe coordinates stay local and nonnegative. Set offset to place recipe-local (0,0,0) at any signed coordinate in the approved relative_regions returned by session. Only block data is submitted; no NBT file. Then execute the returned plan_id.",
             inputSchema: z.object({
                 work_ref: z.uuid(),
                 recipe: z.string().min(1).max(262144),
+                offset: z.tuple([sessionCoordinate, sessionCoordinate, sessionCoordinate]).optional(),
             }),
         },
-        ({ work_ref, recipe }) =>
+        ({ work_ref, recipe, offset = [0, 0, 0] }) =>
             wrap(async () => {
                 const generated = await generate(recipe);
-                return operation(work_ref, {
-                    action: "plan",
-                    plan: { version: 1, blocks: generated.blocks },
-                });
+                const plan = planSchema.parse({ version: 1, blocks: generated.blocks.map(({ x, y, z, state }) => ({
+                    x: x + offset[0], y: y + offset[1], z: z + offset[2], state,
+                })) });
+                return operation(work_ref, { action: "plan", plan });
             }),
     );
     for (const action of [
@@ -103,7 +104,9 @@ export function registerConstruction(mcp: McpServer) {
                 description:
                     action === "commit"
                         ? "Save checkpoint when no construction or restoration tasks are pending; returns commit_id."
-                        : `Read ${action} for explicit work_ref. status reports durable progress and conflicts.`,
+                        : action === "session"
+                            ? "Query the current approved relative_regions for work_ref before planning or after expansion. The world_origin is fixed and relative coordinates may be negative. relative_bounds is only the outer box; gaps between regions are not approved."
+                            : `Read ${action} for explicit work_ref. status reports durable progress and conflicts.`,
                 inputSchema: z.object({
                     work_ref: z.uuid(),
                     message: z.string().max(256).optional(),

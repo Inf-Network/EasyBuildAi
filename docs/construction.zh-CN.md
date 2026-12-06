@@ -13,6 +13,8 @@
 | `/ebai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name`（所有人） |
 | `/ebai name <uuid> <名称>` | 起名或改名，可包含空格，1–48 字符；名称随会话持久化 | `easybuildai.command.name`（所有人） |
 | `/ebai tp <uuid>` | 传送到自己的建筑附近；无安全落点或世界未加载时拒绝，不修改世界 | `easybuildai.command.teleport`（所有人） |
+| `/ebai expand <uuid>` | 将当前 WorldEdit 长方体选区并入自己的活动工程 | `easybuildai.command.expand`（所有人） |
+| `/ebai expand <uuid> <方向> <格数>` | 从工程在该方向的最外侧继续扩展 | `easybuildai.command.expand`（所有人） |
 | `/ebai finish <uuid>` | 软删除自己的工程，释放选区并保留历史 | `easybuildai.command.finish`（所有人） |
 | `/ebai reopen <uuid>` | 重新审批原选区并开启原工程 | `easybuildai.command.reopen`（所有人） |
 | `/ebai commit <uuid> [说明]` | 无运行或排队任务时保存 checkpoint，返回提交 ID | `easybuildai.command.commit`（所有人） |
@@ -33,6 +35,14 @@ UUID 参数支持 CommandSystem 的 Tab 补全；会话补全按可访问性过�
 安全传送寻找选区中部附近的实心落脚面及两格通行空间，避开液体、火、岩浆、仙人掌等危险方块；
 若现有建筑没有符合条件的落点，命令会保持玩家位置。
 
+## 扩展施工范围
+
+圈出同一世界的新长方体后执行 `/ebai expand <uuid>`。原区域和新增区域都可施工，两者之间的空隙仍在工程外。也可直接运行 `/ebai expand <uuid> west 5`，将工程西侧最外层面向西延伸 5 格。支持 `east`（+X）、`west`（−X）、`up`（+Y）、`down`（−Y）、`south`（+Z）、`north`（−Z）。
+
+首次选区的最小角永久对应 `(0, 0, 0)`。向西、下、北扩展后可能出现负坐标。原方案、任务和回溯记录的坐标不变。扩展要求工程处于活动状态且没有施工或回溯任务。新增范围要通过开工审批、世界边界和重叠检查。现有 `session.max-axis` 限制整个工程的最大跨度，`session.max-volume` 只计算获批区域内的方块，重叠部分计一次。每个工程最多包含 32 个范围片段。
+
+开工和恢复提示词引导 AI 调用 `session({work_ref})` 查询当前范围。返回的 `relative_regions` 是可施工的闭区间列表，`relative_bounds` 仅表示所有区域的外接长方体，`world_origin` 是固定原点的世界坐标。扩展完成后可用原 `work_ref` 重新查询。
+
 ## MCP 施工流程
 
 在仓库执行 `npm ci --prefix mcp && npm run build --prefix mcp`，重启本地 MCP 进程加载新增工具。
@@ -40,7 +50,7 @@ UUID 参数支持 CommandSystem 的 Tab 补全；会话补全按可访问性过�
 
 1. 游戏中 `/ebai start` 审批并创建会话，复制提示词。
 2. AI 调用 `use_session({server, uuid})`，获得明确且持久化的 `work_ref`。没有默认或最近会话回退。
-3. 默认调用 `plan_recipe({work_ref, recipe})`，也可调用 `plan({work_ref, plan})` 直接提交方块数据。
+3. 用 `session({work_ref})` 查询最新的 `relative_regions`。默认用 `plan_recipe({work_ref, recipe, offset})`，也可用 `plan({work_ref, plan})` 直接提交方块数据。
 4. 调用 `execute({work_ref, plan_id})` 入队，然后轮询 `status({work_ref})`。
 5. 可用 `commit({work_ref, message})` 保存建筑提交，或用 `history` / `restore({work_ref, commit_id})` 回溯。
 6. 建造完成后向玩家报告结果。回滚单次任务用 `rollback({work_ref, task_id})`。
@@ -51,7 +61,7 @@ UUID 参数支持 CommandSystem 的 Tab 补全；会话补全按可访问性过�
 {"version":1,"blocks":[{"x":0,"y":0,"z":0,"state":"minecraft:stone"}]}
 ```
 
-坐标为以原始选区最小角为原点的非负整数，最大角也包含在范围内。重复坐标、未知字段、越界、
+坐标是以原始选区最小角为原点的整数，可为负数。每个方块须位于至少一个获批区域内，区间两端均包含。重复坐标、未知字段、越界、
 无效状态、方块实体、实体和自定义方块均拒绝。空气清除须显式使用 `minecraft:air`；省略的位置不修改。
 计划 JSON 的传输负载上限为 3 MB，过大时拆分为多个计划。
 计划提交返回计划 ID、受影响方块数和区块数，不写世界。MCP 提交/执行需 `easybuildai.command.build`（默认所有人）。
@@ -71,7 +81,7 @@ export default function build(api) {
 }
 ```
 
-提供 createStructure、setBlock、fill、hollowBox、line、sphere、cylinder 等 helper，默认计算连接状态。
+提供 createStructure、setBlock、fill、hollowBox、line、sphere、cylinder 等 helper，默认计算连接状态。配方内继续使用从零开始的局部坐标。`plan_recipe` 的可选 `offset` 指定配方局部原点在工程中的位置，可以传负坐标，例如 `[-5, 0, 0]`。
 runner 使用隔离子进程、Node 权限限制及 OS 沙箱，私钥、配对文件、签名模块、网络及子进程不提供给 recipe。
 超时 10 秒，内存限制 128MB；结构单边不超过 256、包围盒体积不超过 1,000,000，最多 32,768 个显式方块。
 macOS 使用 sandbox-exec，Linux 需安装 `/usr/bin/bwrap`；缺少 OS 沙箱或在不支持的平台上会拒绝执行，不降级为无隔离执行。
@@ -123,7 +133,7 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 
 ## 断线与上下文恢复（P4）
 
-- 游戏内执行 `/ebai resume [UUID]` 复制恢复提示词；`/ebai status` 提供同一入口，带 UUID 的状态页也可复制提示词。省略 UUID 仅在本人有唯一活动会话时直接使用，否则先点击选择。提示词包含当前公开地址、原 UUID、相对范围及任务进度。
+- 游戏内执行 `/ebai resume [UUID]` 复制恢复提示词；`/ebai status` 提供同一入口，带 UUID 的状态页也可复制提示词。省略 UUID 仅在本人有唯一活动会话时直接使用，否则先点击选择。提示词包含当前公开地址、原 UUID 和任务进度，并让 AI 查询当前获批范围。
 - AI 调用 `resume_session(server, uuid)` 恢复原会话，先检查返回的 `plans`、`tasks`，再决定下一步。恢复本身不执行、重跑或创建施工任务。已结束会话不能恢复普通施工，可用 `use_session` 查询历史和按现有权限回溯。
 - 丢失 UUID 时，调用 `list_sessions(server)` 查看当前配对账号可访问的活动会话；多个候选必须由玩家选择。所有请求仍要求玩家在线且拥有相应权限。
 - `use_session` 与 `resume_session` 返回结构化工作引用，后续调用必须携带 `work_ref`。各次绑定生成独立引用，存储于本机 `~/.easybuildai/construction/`；MCP 重启后引用仍有效，切换不会改变旧引用的目标。没有目标的写操作会被拒绝。
@@ -136,7 +146,7 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 
 取得 `work_ref` 后，先用 `read_heightmap` 查看地形。它返回采样列在指定 Y 范围内的最高非空气方块及其相对高度。空列的 `y` 和 `state` 均为 `null`。需要逐层检查已有建筑时，优先用 `read_blocks` 的 `format: "columns"`，在一次调用中读取更多方块。格式保留完整方块状态（如 `minecraft:oak_log[axis=x]`）及空气，并合并同一列中连续相同的状态。不传 `format` 时仍返回逐方块的 `samples`。
 
-两个工具均接收 `work_ref`、`min_x/min_y/min_z`、`max_x/max_y/max_z` 和正整数 `step`。坐标相对于施工选区的最小角，上下界均包含。高度图从最小 X、Z 以 `step` 间隔抽样，每列仍逐格向下检查。精确读取的三个轴都按 `step` 抽样，`step: 1` 会读取范围内每个方块。先读高度图，再按需读取相关的建筑层。收到采样数超限时，缩小范围、增大步长或改用 `columns`，避免用原参数反复调用。收到频率限制时，等满错误消息提示的毫秒数。
+两个工具均接收 `work_ref`、`min_x/min_y/min_z`、`max_x/max_y/max_z` 和正整数 `step`。坐标相对于首次选区的最小角，可以是负数，上下界均包含。读取长方体必须完全位于获批范围内，可以跨相邻区域。经过未获批的空隙时需要拆开查询。高度图从最小 X、Z 以 `step` 间隔抽样，每列仍逐格向下检查。精确读取的三个轴都按 `step` 抽样，`step: 1` 会读取范围内每个方块。先读高度图，再按需读取相关的建筑层。收到采样数超限时，缩小范围、增大步长或改用 `columns`，避免用原参数反复调用。收到频率限制时，等满错误消息提示的毫秒数。
 
 `columns` 返回每列的 `x`、`z` 和从低到高的 `runs`。每项是 `[数量, 方块状态]`，从响应中的 `min_y` 开始，每个样本按 `step` 前进。例如 `min_y: 0`、`step: 1` 和 `runs: [[2, "minecraft:stone"], [3, "minecraft:air"]]` 表示 Y=0–1 是石头，Y=2–4 是空气。
 

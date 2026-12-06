@@ -348,7 +348,36 @@ try {
         work_ref: acrossWork.work_ref, min_x: 0, min_y: 0, min_z: 0, max_x: 1, max_y: 0, max_z: 0, step: 1,
     });
     assert.deepEqual(acrossRead.samples.map(sample => sample.state), ["minecraft:oak_log[axis=x]", "minecraft:red_wool"]);
-    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen, admin purge, and async snapshots across two chunks.");
+    const previousPlan = await tool("plan", { work_ref: acrossWork.work_ref,
+        plan: { version: 1, blocks: [{ x: 0, y: 0, z: 0, state: "minecraft:dirt" }] } });
+    await message(two, /(First position set|worldedit\.selection\.cuboid\.explain\.primary)/i, () => two.bot.chat("//pos1 19,80,0"));
+    await message(two, /(Second position set|worldedit\.selection\.cuboid\.explain\.secondary)/i, () => two.bot.chat("//pos2 20,82,0"));
+    await message(two, /(施工范围已扩展，原点不变)/, () => two.bot.chat("/ebai expand " + acrossChunks));
+    await message(two, /(施工范围已扩展，原点不变)/, () => two.bot.chat("/ebai expand " + acrossChunks + " west 1"));
+    const expanded = await tool("session", { work_ref: acrossWork.work_ref });
+    assert.deepEqual(expanded.world_origin, [15, 80, 0]);
+    assert.deepEqual(expanded.relative_bounds, { min: [-1, 0, 0], max: [5, 2, 0] });
+    assert.deepEqual(expanded.relative_regions, [
+        { min: [0, 0, 0], max: [1, 2, 0] },
+        { min: [4, 0, 0], max: [5, 2, 0] },
+        { min: [-1, 0, 0], max: [-1, 2, 0] },
+    ]);
+    const acrossBounds = { work_ref: acrossWork.work_ref, min_x: -1, min_y: 0, min_z: 0, max_x: 4, max_y: 0, max_z: 0, step: 1 };
+    assert.match(await tool("read_blocks", acrossBounds, true), /跨越未获批空隙/);
+    await tool("plan", { work_ref: acrossWork.work_ref,
+        plan: { version: 1, blocks: [{ x: 2, y: 0, z: 0, state: "minecraft:stone" }] } }, true);
+    const oldTask = await tool("execute", { work_ref: acrossWork.work_ref, plan_id: previousPlan.plan_id });
+    await completed(tool, acrossWork.work_ref, oldTask.task_id);
+    const offsetPlan = await tool("plan_recipe", {
+        work_ref: acrossWork.work_ref, offset: [-1, 0, 0],
+        recipe: 'export default api => { const s = api.createStructure([6,1,1]); api.setBlock(s,[0,0,0],"minecraft:emerald_block"); api.setBlock(s,[5,0,0],"minecraft:blue_wool"); return s; }',
+    });
+    const offsetTask = await tool("execute", { work_ref: acrossWork.work_ref, plan_id: offsetPlan.plan_id });
+    await completed(tool, acrossWork.work_ref, offsetTask.task_id);
+    await delay(2000);
+    const westRead = await tool("read_blocks", { ...acrossBounds, max_x: 0 });
+    assert.deepEqual(westRead.samples.map(sample => [sample.x, sample.state]), [[-1, "minecraft:emerald_block"], [0, "minecraft:dirt"]]);
+    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen, admin purge, async snapshots across two chunks, and fixed-origin expansion.");
 } finally {
     await stop(mcp);
     for (const state of servers) {

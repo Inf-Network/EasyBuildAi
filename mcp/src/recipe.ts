@@ -13,10 +13,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod/v4";
 
+export const sessionCoordinate = z.int().min(-2147483648).max(2147483647);
 export const voxelSchema = z.strictObject({
-    x: z.int().nonnegative(),
-    y: z.int().nonnegative(),
-    z: z.int().nonnegative(),
+    x: sessionCoordinate,
+    y: sessionCoordinate,
+    z: sessionCoordinate,
     state: z.string().min(1).max(512).startsWith("minecraft:"),
 });
 export const planSchema = z.strictObject({
@@ -127,6 +128,7 @@ export async function generate(recipe: string) {
         const keys = new Set<string>();
         for (const b of result.blocks) {
             if (
+                b.x < 0 || b.y < 0 || b.z < 0 ||
                 b.x >= result.size[0] ||
                 b.y >= result.size[1] ||
                 b.z >= result.size[2]

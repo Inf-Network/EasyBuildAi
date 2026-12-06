@@ -13,16 +13,27 @@ internal data class BuildSession(
     val name: String = "未命名建筑", val state: String = "ACTIVE",
     val requirement: String? = null,
     val created: Long = System.currentTimeMillis(), val activity: Long = created,
+    // Absent in existing rows; the original region always defines the fixed world origin.
+    val extraRegions: List<BuildRegion>? = null,
 ) {
+    val areas: List<BuildRegion> get() = listOf(region) + extraRegions.orEmpty()
+    fun containsRelative(x: Int, y: Int, z: Int): Boolean {
+        val wx = region.minX().toLong() + x
+        val wy = region.minY().toLong() + y
+        val wz = region.minZ().toLong() + z
+        fun inside(r: BuildRegion) = wx >= r.minX() && wx <= r.maxX() &&
+            wy >= r.minY() && wy <= r.maxY() && wz >= r.minZ() && wz <= r.maxZ()
+        return inside(region) || extraRegions.orEmpty().any(::inside)
+    }
+
     fun resumePrompt(publicUrl: String, progress: String): String =
         "请用 EasyBuildAi Builder MCP 的 resume_session 恢复 $publicUrl 上的施工会话 $id。" +
-            "施工范围为 (0, 0, 0) 到 (${region.width() - 1}, ${region.height() - 1}, ${region.length() - 1})，包含两端。" +
+            "请用 MCP 的 session 工具查询当前获批施工范围。" +
             "任务状态：$progress。请先恢复并检查原计划与任务状态，避免重复施工。"
 
     fun prompt(publicUrl: String): String =
         "请用已注册的 EasyBuildAi Builder MCP 工具在 $publicUrl 的施工会话 $id 中建造。" +
-            "本次选区使用相对坐标，施工范围从 (0, 0, 0) 到 " +
-            "(${region.width() - 1}, ${region.height() - 1}, ${region.length() - 1})，包含两个端点。" +
+            "请先用 use_session 绑定工程，再用 MCP 的 session 工具查询当前获批施工范围。工程使用固定原点的相对坐标。" +
             "请在这个范围内生成施工计划，提交后开始分批施工，告诉我进度。" +
             "施工完成后请告知我。我的建造需求是："
 }
@@ -56,8 +67,12 @@ internal class SessionStore(path: Path, val db: BuildDatabase = BuildDatabase(pa
     fun all(): List<BuildSession> = db.list("session", BuildSession::class.java)
     fun save(session: BuildSession) = db.put("session", session.id, session.id, session)
     fun busy(id: UUID): Boolean = db.list("task", BuildTask::class.java, id).any { it.busy() }
-    fun conflicts(world: UUID, region: BuildRegion, except: UUID? = null): Boolean = all().any {
-        it.id != except && it.world == world && it.region.overlaps(region) && (it.state != "CLOSED" || busy(it.id))
+    fun conflicts(world: UUID, region: BuildRegion, except: UUID? = null): Boolean =
+        conflicts(world, listOf(region), except)
+
+    fun conflicts(world: UUID, areas: List<BuildRegion>, except: UUID? = null): Boolean = all().any { other ->
+        other.id != except && other.world == world && (other.state != "CLOSED" || busy(other.id)) &&
+            other.areas.any { occupied -> areas.any(occupied::overlaps) }
     }
     fun create(player: UUID, server: UUID, world: UUID, region: BuildRegion): BuildSession? = db.transaction {
         if (conflicts(world, region)) null else BuildSession(UUID.randomUUID(), player, server, world, region).also(::save)

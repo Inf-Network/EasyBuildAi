@@ -40,6 +40,8 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | `/easybuildai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai name <uuid> <名称>` | 设置或修改名称，支持空格 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai tp <uuid>` | 安全传送到自己的建筑 | `easybuildai.command.teleport` | 所有人 |
+| `/easybuildai expand <uuid>` | 将当前 WorldEdit 选区并入工程 | `easybuildai.command.expand` | 所有人 |
+| `/easybuildai expand <uuid> <方向> <格数>` | 向指定方向扩展工程 | `easybuildai.command.expand` | 所有人 |
 | `/easybuildai finish <uuid>` | 软删除自己的工程，释放选区并保留历史 | `easybuildai.command.finish` | 所有人 |
 | `/easybuildai reopen <uuid>` | 重新审批原选区并开启原工程 | `easybuildai.command.reopen` | 所有人 |
 | `/easybuildai commit <uuid> [说明]` | 保存建筑提交 | `easybuildai.command.commit` | 所有人 |
@@ -106,8 +108,7 @@ P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP
 
 完成配对后，在**当前世界**使用 WorldEdit 的长方体选区（`//sel cuboid`），用 `//pos1` 和
 `//pos2` 标记范围，然后执行 `/ebai start`。玩家留在原世界。所有审批通过且会话保存成功后，
-点击「复制开工提示词」，在末尾补充建造需求。选区最小角对应 `(0, 0, 0)`；例如
-`32 × 16 × 24` 对应 `(0, 0, 0)` 到 `(31, 15, 23)`，包含两个端点。
+点击「复制开工提示词」，在末尾补充建造需求。AI 绑定会话后用 MCP 的 `session` 查询当前范围。首次选区最小角对应固定的 `(0, 0, 0)`，之后可以用 `/ebai expand` 扩展原工程。
 
 默认单边上限为 256、体积上限为 1,000,000 方块，可在 `config.yml` 的 `session.max-axis`
 和 `session.max-volume` 调整。必须位于世界高度、Minecraft 坐标限制和当前世界边界内；

@@ -1,14 +1,16 @@
 package cn.infnetwork.easybuildai.construction
 
+import cn.infnetwork.easybuildai.api.BuildRegion
 import cn.infnetwork.easybuildai.session.BuildSession
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 
 /** All coordinates are inclusive and relative to the original selection. */
 internal data class ReadRegion(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val maxY: Int, val maxZ: Int, val step: Int) {
-    fun validate(width: Long, height: Long, length: Long, maxVolume: Long, maxSamples: Int, minStep: Int, overview: Boolean = false): Long {
-        require(minX >= 0 && minY >= 0 && minZ >= 0 && maxX >= minX && maxY >= minY && maxZ >= minZ &&
-            maxX.toLong() < width && maxY.toLong() < height && maxZ.toLong() < length) { "读取范围超出施工范围" }
+    fun validate(bounds: BuildRegion, maxVolume: Long, maxSamples: Int, minStep: Int, overview: Boolean = false): Long {
+        require(minX >= bounds.minX() && minY >= bounds.minY() && minZ >= bounds.minZ() &&
+            maxX >= minX && maxY >= minY && maxZ >= minZ &&
+            maxX <= bounds.maxX() && maxY <= bounds.maxY() && maxZ <= bounds.maxZ()) { "读取范围超出施工范围" }
         require(step >= minStep && step > 0) { "读取密度过大" }
         val dx = maxX.toLong() - minX + 1
         val dy = maxY.toLong() - minY + 1
@@ -18,6 +20,8 @@ internal data class ReadRegion(val minX: Int, val minY: Int, val minZ: Int, val 
         require(samples <= maxSamples) { "读取采样数量过大（需要 $samples，上限 $maxSamples），请缩小范围或增大 step；请勿原样重试" }
         return samples
     }
+    fun asRegion() = BuildRegion(minX, minY, minZ, maxX, maxY, maxZ)
+
     fun sampledChunks(originX: Int, originZ: Int, maxChunks: Int): List<Pair<Int, Int>> {
         fun axis(min: Int, max: Int, origin: Int) =
             (min..max step step).asSequence().map { (origin + it) shr 4 }.distinct().take(maxChunks + 1).toList()

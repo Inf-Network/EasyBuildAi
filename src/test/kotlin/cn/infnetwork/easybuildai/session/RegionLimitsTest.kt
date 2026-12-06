@@ -26,6 +26,14 @@ class RegionLimitsTest {
         assertNull(validate(BuildRegion(0, 0, 0, 0, 0, 0), RegionLimits(1, 1)))
     }
 
+    @Test fun `disjoint expansion counts occupied blocks without counting the gap`() {
+        val areas = listOf(BuildRegion(0, 0, 0, 2, 1, 0), BuildRegion(8, 0, 0, 9, 1, 0))
+        fun validate(limits: RegionLimits) = limits.validateAreas(areas, 0, 10, 0.0, 0.0, 100.0)
+        assertNull(validate(RegionLimits(10, 10)))
+        assertNotNull(validate(RegionLimits(10, 9)))
+        assertNotNull(validate(RegionLimits(9, 10)))
+    }
+
     @Test fun `extreme coordinates cannot wrap size arithmetic`() {
         assertNotNull(validate(BuildRegion(Int.MIN_VALUE, 0, 0, Int.MAX_VALUE, 1, 1)))
         assertNull(RegionLimits(60000000, Long.MAX_VALUE).validate(

@@ -13,6 +13,7 @@ import net.md_5.bungee.api.chat.ClickEvent
 import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import java.util.UUID
+import cn.infnetwork.easybuildai.command.FreeText
 import cn.infnetwork.easybuildai.command.SessionRef
 import cn.infnetwork.easybuildai.command.lifecycleActions
 import cn.infnetwork.easybuildai.construction.BuildOperations
@@ -84,6 +85,36 @@ internal class SessionCommands(
         }
     }
 
+    @CommandHandler(path = "/easybuildai expand <uuid>", description = "将当前 WorldEdit 选区并入工程", permission = "easybuildai.command.expand", allowConsole = false)
+    fun expandSelection(player: Player, uuid: SessionRef) {
+        val selection = region(player) ?: return
+        val world = player.world.uid
+        expand(player, uuid) { session ->
+            require(session.world == world) { "新选区必须与工程在同一世界" }
+            listOf(selection)
+        }
+    }
+
+    @CommandHandler(path = "/easybuildai expand <uuid> <directionAndBlocks>", description = "按方向扩展，例：west 5", permission = "easybuildai.command.expand", allowConsole = false)
+    fun expandDirection(player: Player, uuid: SessionRef, directionAndBlocks: FreeText) {
+        val parts = directionAndBlocks.value.trim().split(Regex("\\s+"))
+        val direction = ExpansionDirection.parse(parts.first())
+        val blocks = parts.getOrNull(1)?.toIntOrNull()
+        if (parts.size != 2 || direction == null || blocks == null || blocks <= 0) {
+            return error(player, "用法：/ebai expand <UUID> <north|south|east|west|up|down> <格数>")
+        }
+        expand(player, uuid) { session -> direction.slabs(session.areas, blocks) }
+    }
+
+    private fun expand(player: Player, uuid: SessionRef, selection: (BuildSession) -> List<BuildRegion>) {
+        MessageTone.INFO.send(player, "正在审批新增施工范围，请稍候。")
+        runtime.expand(player.uniqueId, uuid.id, selection).whenComplete { _, failure -> runtime.onMain {
+            if (failure != null) error(player, (failure.cause?.message ?: failure.message ?: "扩展失败").take(256))
+            else MessageTone.SUCCESS.send(player, "施工范围已扩展，原点不变。",
+                MessageAction("查看新范围", "查看最新的相对范围", ClickEvent(ClickEvent.Action.RUN_COMMAND, "/ebai status ${uuid.id}")))
+        } }
+    }
+
     @CommandHandler(path = "/easybuildai status <uuid>", description = "按 UUID 查看自己的施工范围",
         permission = "easybuildai.command.status", allowConsole = false)
     fun status(player: Player, uuid: SessionRef) {
@@ -102,9 +133,11 @@ internal class SessionCommands(
         }
         tone.send(player, "状态：$state", *lifecycleActions(player, session))
         MessageTone.DETAIL.send(player, "世界：${session.world}")
-        MessageTone.DETAIL.send(player, "起点：${r.minX()}, ${r.minY()}, ${r.minZ()}\n终点：${r.maxX()}, ${r.maxY()}, ${r.maxZ()}")
-        MessageTone.DETAIL.send(player, "尺寸：${r.width()} × ${r.height()} × ${r.length()}")
-        MessageTone.DETAIL.send(player, "相对终点：${r.width() - 1}, ${r.height() - 1}, ${r.length() - 1}")
+        MessageTone.DETAIL.send(player, "固定原点：${r.minX()}, ${r.minY()}, ${r.minZ()}")
+        session.areas.forEachIndexed { index, area ->
+            val relative = area.relativeTo(r)
+            MessageTone.DETAIL.send(player, "区域 ${index + 1}：(${relative.minX()}, ${relative.minY()}, ${relative.minZ()}) → (${relative.maxX()}, ${relative.maxY()}, ${relative.maxZ()})")
+        }
         if (session.state == "ACTIVE" && publicUrl != null) {
             val progress = BuildOperations(store).tasks(id).joinToString("；") { "${it.id} ${it.state} ${it.cursor}/${it.blocks.size}" }.ifBlank { "尚无任务" }
             MessageTone.INFO.send(player, "可续接原施工。", MessageAction.copy("复制恢复提示词", session.resumePrompt(publicUrl, progress)))

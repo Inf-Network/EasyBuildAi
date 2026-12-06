@@ -3,12 +3,16 @@ package cn.infnetwork.easybuildai.construction
 import cn.infnetwork.easybuildai.api.BuildAuthorizationProvider
 import cn.infnetwork.easybuildai.api.BuildAuthorizationRequest
 import cn.infnetwork.easybuildai.api.BuildOperation
+import cn.infnetwork.easybuildai.api.BuildRegion
 import cn.infnetwork.easybuildai.pairing.PairingService
 import cn.infnetwork.easybuildai.session.ApprovalService
 import cn.infnetwork.easybuildai.session.BuildApprovals
 import cn.infnetwork.easybuildai.session.BuildSession
 import cn.infnetwork.easybuildai.session.RegionLimits
 import cn.infnetwork.easybuildai.session.SessionStore
+import cn.infnetwork.easybuildai.session.coveredBy
+import cn.infnetwork.easybuildai.session.envelope
+import cn.infnetwork.easybuildai.session.relativeTo
 import com.google.gson.JsonObject
 import org.bukkit.Bukkit
 import org.bukkit.ChunkSnapshot
@@ -88,30 +92,39 @@ internal class BuildRuntime(
         "session", "status", "history", "resume_session", "read_heightmap", "read_blocks" -> "easybuildai.command.status"
         "commit" -> "easybuildai.command.commit"
         "reopen" -> "easybuildai.command.reopen"
+        "expand" -> "easybuildai.command.expand"
         "restore", "rollback" -> "easybuildai.command.restore"
         else -> "easybuildai.command.build"
     }
     private fun authorize(task: BuildTask, session: BuildSession): CompletableFuture<Unit> = onMain {
         permission(task.actor, if (task.kind == "BUILD") "execute" else "restore", session)
         world.validate(session)
-        require(!store.conflicts(session.world, session.region, session.id)) { "区域与其他活动会话重叠" }
+        require(!store.conflicts(session.world, session.areas, session.id)) { "区域与其他活动会话重叠" }
         Triple(requireNotNull(pairing?.binding(task.actor)), registrations(), session)
     }.thenCompose { (binding, services, snapshot) ->
-        approvals.authorize(BuildAuthorizationRequest(task.actor, snapshot.server, snapshot.world,
-            snapshot.region, BuildOperation.EXECUTE_PLAN), services).thenCompose { decision ->
+        approveRegions(task.actor, snapshot, snapshot.areas, BuildOperation.EXECUTE_PLAN, services).thenCompose {
             onMain {
-                require(decision.allowed()) { decision.reason().ifBlank { "审批拒绝本次施工" } }
                 require(pairing?.binding(task.actor) == binding && registrations() == services) { "审批期间授权或服务发生变化" }
                 val current = requireNotNull(store.find(snapshot.id))
-                require(current.region == snapshot.region && current.world == snapshot.world) { "审批期间范围变化" }
+                require(current.areas == snapshot.areas && current.world == snapshot.world) { "审批期间范围变化" }
                 if (task.kind == "BUILD") require(current.state == "ACTIVE") { "会话已收尾" }
                 permission(task.actor, if (task.kind == "BUILD") "execute" else "restore", current)
-                require(!store.conflicts(current.world, current.region, current.id)) { "区域被其他会话占用" }
+                require(!store.conflicts(current.world, current.areas, current.id)) { "区域被其他会话占用" }
                 authorizedTask = task.id to binding
                 Unit
             }
         }
     }
+    private fun approveRegions(actor: UUID, session: BuildSession, areas: List<BuildRegion>,
+                               operation: BuildOperation, services: List<ApprovalService>): CompletableFuture<Unit> =
+        areas.fold(CompletableFuture.completedFuture(Unit)) { previous, area ->
+            previous.thenCompose {
+                approvals.authorize(BuildAuthorizationRequest(actor, session.server, session.world, area, operation), services)
+            }.thenApply { decision ->
+                require(decision.allowed()) { decision.reason().take(256).ifBlank { "审批拒绝本次操作" } }
+            }
+        }
+
     private fun compilePlan(session: BuildSession, input: JsonObject): CompletableFuture<Plan> =
         onIo { compiler.compile(session, input) { it } }.thenCompose { plan ->
             val states = plan.blocks.map { it.state }.distinct()
@@ -210,7 +223,7 @@ internal class BuildRuntime(
             require(pairing?.binding(actor) == credential) { "配对授权已变化" }
             val current = requireNotNull(store.find(session.id)) { "会话不存在" }
             require(current.state == "ACTIVE") { "会话已结束" }
-            require(current.region == session.region && current.world == session.world) { "会话范围变化" }
+            require(current.areas == session.areas && current.world == session.world) { "会话范围变化" }
             permission(actor, "read_blocks", current)
             world.validate(current)
         }
@@ -222,10 +235,12 @@ internal class BuildRuntime(
         val config = plugin.config
         val maxSamples = if (format == ReadFormat.COLUMNS) config.getInt("world-read.max-column-samples", 65536)
             else config.getInt("world-read.max-samples", 16384)
-        region.validate(bounds.width(), bounds.height(), bounds.length(),
+        val relativeAreas = session.areas.map { it.relativeTo(bounds) }
+        region.validate(relativeAreas.envelope(),
             config.getLong("world-read.max-volume", 262144).coerceIn(1, 1000000),
             maxSamples.coerceIn(1, 262144),
             config.getInt("world-read.min-step", 1).coerceAtLeast(1), overview)
+        require(region.asRegion().coveredBy(relativeAreas)) { "读取范围超出施工范围或跨越未获批空隙" }
         val chunks = region.sampledChunks(bounds.minX(), bounds.minZ(), config.getInt("world-read.max-chunks", 128).coerceIn(1, 256))
         require(reading == null) { "已有读取正在执行，请稍后重试" }
         val now = System.nanoTime()
@@ -310,7 +325,7 @@ internal class BuildRuntime(
     fun reopen(actor: UUID, id: UUID): CompletableFuture<BuildSession> = onIo {
         operations.access(actor, id).also {
             require(it.state == "CLOSED" && !store.busy(id)) { "只能重新开启已结束且无任务的会话" }
-            require(!store.conflicts(it.world, it.region, it.id)) { "原选区与其他活动施工会话重叠" }
+            require(!store.conflicts(it.world, it.areas, it.id)) { "原选区与其他活动施工会话重叠" }
         }
     }.thenCompose { session ->
         onMain {
@@ -318,15 +333,36 @@ internal class BuildRuntime(
             world.validate(session)
             requireNotNull(pairing?.binding(actor)) to registrations()
         }.thenCompose { (binding, services) ->
-            approvals.authorize(BuildAuthorizationRequest(actor, session.server, session.world, session.region, BuildOperation.CREATE_SESSION), services)
-                .thenCompose { decision -> onMain {
-                    require(decision.allowed()) { decision.reason().take(256).ifBlank { "审批拒绝重新开启会话" } }
+            approveRegions(actor, session, session.areas, BuildOperation.CREATE_SESSION, services)
+                .thenCompose { onMain {
                     permission(actor, "reopen", session)
                     require(pairing?.binding(actor) == binding && registrations() == services) { "审批期间授权或服务发生变化" }
                     world.validate(session)
                 } }.thenCompose { onIo {
                     require(pairing?.binding(actor) == binding) { "配对授权已变化" }
                     operations.reopen(session)
+                } }
+        }
+    }
+
+    fun expand(actor: UUID, id: UUID, selection: (BuildSession) -> List<BuildRegion>): CompletableFuture<BuildSession> = onIo {
+        val session = operations.access(actor, id)
+        session to operations.prepareExpansion(session, selection(session))
+    }.thenCompose { (session, additions) ->
+        val expanded = session.copy(extraRegions = session.extraRegions.orEmpty() + additions)
+        onMain {
+            permission(actor, "expand", session)
+            world.validate(expanded)
+            requireNotNull(pairing?.binding(actor)) to registrations()
+        }.thenCompose { (binding, services) ->
+            approveRegions(actor, session, additions, BuildOperation.CREATE_SESSION, services)
+                .thenCompose { onMain {
+                    permission(actor, "expand", session)
+                    require(pairing?.binding(actor) == binding && registrations() == services) { "审批期间授权或服务发生变化" }
+                    world.validate(expanded)
+                } }.thenCompose { onIo {
+                    require(pairing?.binding(actor) == binding) { "配对授权已变化" }
+                    operations.expand(session, additions)
                 } }
         }
     }

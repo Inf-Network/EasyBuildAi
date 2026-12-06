@@ -31,7 +31,7 @@ npx --yes @infnetwork/easybuildai-mcp
 
 1. 在游戏中执行 `/ebai help`，把复制的配对指引交给 AI。收到游戏内请求后点击确认。连接地址和配对码以游戏内显示为准。
 2. 用 WorldEdit 圈出长方体区域并执行 `/ebai start`。通过审批后，复制开工提示词，附上建筑要求并发给 AI。
-3. AI 使用 `use_session` 绑定提示词里的会话，调用 `plan_recipe` 或 `plan` 提交方块计划，再通过 `execute` 开始施工，并用 `status` 查看进度。
+3. AI 使用 `use_session` 绑定提示词里的会话，再用 `session` 查询最新的 `relative_regions`。使用 `plan_recipe` 或 `plan` 提交方块计划，再通过 `execute` 开始施工，并用 `status` 查看进度。
 4. 需要保存施工版本时用 `commit`，用 `history` 查看保存记录。可用 `restore` 恢复指定版本，或用 `rollback` 回滚单次任务。
 
 ## 读取地形和方块
