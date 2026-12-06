@@ -34,7 +34,8 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | `/easybuildai selection` | 查看自己的 WorldEdit 选区，仅限游戏内 | `easybuildai.command.selection` | 所有人 |
 | `/easybuildai start` | 审批当前长方体选区并创建施工会话 | `easybuildai.command.start` | 所有人 |
 | `/easybuildai resume [uuid]` | 复制原会话恢复提示词；多个会话先选择 | `easybuildai.command.status` | 所有人 |
-| `/easybuildai status <uuid>` | 查看自己的施工范围和任务进度 | `easybuildai.command.status` | 所有人 |
+| `/easybuildai status` | 打开自己的建筑会话菜单 | `easybuildai.command.sessions` | 所有人 |
+| `/easybuildai status <uuid> [chat]` | 查看施工范围和任务进度，可指定聊天版 | `easybuildai.command.status` | 所有人 |
 | `/easybuildai sessions [页码]` | 查看全部本人会话、状态及点击操作 | `easybuildai.command.sessions` | 所有人 |
 | `/easybuildai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai name <uuid> <名称>` | 设置或修改名称，支持空格 | `easybuildai.command.name` | 所有人 |
@@ -126,7 +127,7 @@ P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP
 
 P3 起会话、任务与历史统一通过 Exposed 保存到数据库（默认 SQLite，可选 PostgreSQL）（DatabaseHelper + Exposed），启动时自动导入并保留
 旧 `sessions.properties`。重启后仍保留 UUID、玩家、服务器、世界、原始范围、名称和状态。
-可用 `/ebai status <uuid>` 查询，`/ebai sessions` 列出全部本人会话；UUID 支持 Tab 补全。
+`/ebai status` 打开建筑会话菜单，点击工程查看施工范围和近期任务。也可以用 `/ebai status <uuid>` 直接打开详情，在菜单中刷新任务、传送、改名或打开聊天详情。`/ebai sessions` 在聊天栏列出本人会话，UUID 支持 Tab 补全。
 默认无需外部数据库；使用 PostgreSQL 时配置数据库，见 [数据库说明](docs/database.zh-CN.md)。
 
 管理员可在测试服设置 `approval.test-provider` 为 `allow`、`deny`、`error` 或 `timeout`

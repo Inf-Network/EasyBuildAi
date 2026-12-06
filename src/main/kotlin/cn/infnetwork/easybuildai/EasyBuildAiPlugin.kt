@@ -26,6 +26,7 @@ import cn.infnetwork.easybuildai.session.BuildApprovals
 import cn.infnetwork.easybuildai.session.RegionLimits
 import cn.infnetwork.easybuildai.session.SessionCommands
 import cn.infnetwork.easybuildai.session.SessionStore
+import cn.infnetwork.easybuildai.session.StatusMenu
 import cn.infnetwork.easybuildai.session.TestApprovalProvider
 import org.bukkit.plugin.ServicePriority
 import net.md_5.bungee.api.chat.ClickEvent
@@ -45,6 +46,7 @@ class EasyBuildAiPlugin : JavaPlugin() {
     private var buildRuntime: BuildRuntime? = null
     private var worldPreview: WorldPreview? = null
     private var sessionStore: SessionStore? = null
+    private var statusMenu: StatusMenu? = null
 
     override fun onEnable() {
         saveDefaultConfig()
@@ -99,6 +101,10 @@ class EasyBuildAiPlugin : JavaPlugin() {
         val sessions = SessionCommands(this, publicUrl, pairing, store, approvalService, limits, runtime)
         sessionCommands = sessions
         commands.register(sessions)
+        val status = StatusMenu(this, store, runtime, pairing)
+        statusMenu = status
+        server.pluginManager.registerEvents(status, this)
+        commands.register(status)
         commands.finalize(runner)
 
         val command = requireNotNull(getCommand("easybuildai")) {
@@ -110,6 +116,7 @@ class EasyBuildAiPlugin : JavaPlugin() {
     }
 
     override fun onDisable() {
+        statusMenu?.close()
         nameAnvil?.closeAll()
         restorePreview?.closeAll()
         sessionCommands?.close()

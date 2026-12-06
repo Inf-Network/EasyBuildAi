@@ -468,7 +468,7 @@ try {
     const checkpointB = await tool("commit", { work_ref: refB, message: "P5 B" });
     async function statusAction(client, id, state, command) {
         const start = client.inbox.length;
-        await message(client, state, () => client.bot.chat("/ebai status " + id));
+        await message(client, state, () => client.bot.chat("/ebai status " + id + " chat"));
         const action = client.inbox.slice(start).map(entry =>
             findString(entry.json, new RegExp("(/ebai " + command + " " + id + ")"))).find(Boolean);
         assert.equal(action, "/ebai " + command + " " + id);

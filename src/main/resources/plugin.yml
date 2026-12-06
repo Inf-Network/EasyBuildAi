@@ -27,10 +27,10 @@ permissions:
     description: 从当前 WorldEdit 长方体选区创建施工会话
     default: true
   easybuildai.command.status:
-    description: 按 UUID 查看自己的施工会话范围
+    description: 查看自己的施工会话详情菜单及聊天详情
     default: true
   easybuildai.command.sessions:
-    description: 查看自己的建筑会话列表
+    description: 查看自己的建筑会话菜单及聊天列表
     default: true
   easybuildai.command.name:
     description: 设置自己的建筑会话名称
