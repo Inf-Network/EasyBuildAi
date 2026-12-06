@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod/v4";
 import { binding, digest, identity, saveBinding } from "./identity.js";
+import { fetchServer } from "./transport.js";
 
 const uuid = z.uuid();
 const serverAddress = z.url({ protocol: /^https?$/ }).max(512);
@@ -23,7 +24,7 @@ function base(value: string): string {
 }
 
 async function request(server: string, route: string, fields?: string[]): Promise<string> {
-    const response = await fetch(server + route, {
+    const response = await fetchServer(server + route, {
         method: fields ? "POST" : "GET",
         body: fields?.join("\n"),
         redirect: "error",
@@ -36,7 +37,7 @@ async function request(server: string, route: string, fields?: string[]): Promis
         for (;;) {
             const next = await reader.read();
             if (next.done) break;
-            if (value.length + next.value.length > 256 || next.value.some((byte) => byte > 127)) {
+            if (value.length + next.value.length > 256 || next.value.some((byte: number) => byte > 127)) {
                 throw new Error("Invalid response");
             }
             value += Buffer.from(next.value).toString("ascii");
@@ -51,8 +52,9 @@ const result = async (action: () => Promise<Status>) => {
     let state: Status;
     try {
         state = await action();
-    } catch {
-        state = "failed";
+    } catch (error) {
+        return { content: [{ type: "text" as const, text: error instanceof Error ? error.message : "Request failed" }],
+            structuredContent: { status: "failed" as const }, isError: true };
     }
     return {
         content: [{ type: "text" as const, text: state }],

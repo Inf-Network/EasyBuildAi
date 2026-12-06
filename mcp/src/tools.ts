@@ -36,7 +36,7 @@ export function registerConstruction(mcp: McpServer) {
         total_sections: view.total, sequence: view.sequence, compressed_bytes: view.received });
     const previewStatus = async (work_ref: string) => {
         const { socket, view } = await previewFor(work_ref);
-        if (socket.readyState !== WebSocket.OPEN) throw Error("Preview disconnected; retry to resubscribe");
+        if (socket.readyState !== socket.OPEN) throw Error("Preview disconnected; retry to resubscribe");
         return { view, status: coverage(view) };
     };
     mcp.registerTool("preview_status", {

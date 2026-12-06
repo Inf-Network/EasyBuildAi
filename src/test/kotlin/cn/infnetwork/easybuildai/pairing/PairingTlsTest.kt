@@ -12,6 +12,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -36,18 +37,27 @@ class PairingTlsTest {
         assertContentEquals(pem, Files.readAllBytes(certificate))
         assertFailsWith<IllegalArgumentException> { PairingTls.selfSigned(directory, "localhost") }
 
-        val trusted = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null, null)
-            Files.newInputStream(certificate).use {
-                setCertificateEntry("easybuildai", CertificateFactory.getInstance("X.509").generateCertificate(it))
-            }
-        }
-        val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trusted) }
-        val clientContext = SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }
         val id = UUID.randomUUID()
         BuildDatabase(directory.resolve("pairing.db")).use { database ->
             val service = PairingService(id, "https://127.0.0.1", PairingKeyStore(database, directory.resolve("legacy.properties")))
             PairingHttp(0, service, {}, {}, tls = context).use { server ->
+                val before = Files.newInputStream(certificate).use {
+                    CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate
+                }
+                val replacement = requireNotNull(PairingTls.renewIfNeeded(directory, "127.0.0.1", before.notAfter.toInstant()))
+                val after = Files.newInputStream(certificate).use {
+                    CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate
+                }
+                assertContentEquals(before.publicKey.encoded, after.publicKey.encoded)
+                kotlin.test.assertFalse(before.encoded.contentEquals(after.encoded))
+                after.checkValidity()
+                val trusted = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                    load(null, null)
+                    setCertificateEntry("easybuildai", after)
+                }
+                val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trusted) }
+                val clientContext = SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }
+                server.replaceTls(replacement)
                 server.enablePreview { _, channel -> WebSockets.sendText("preview", channel, null) }
                 val address = "127.0.0.1:${server.listeningPort}"
                 val request = HttpRequest.newBuilder(URI("https://$address/v1/info")).timeout(Duration.ofSeconds(5)).build()

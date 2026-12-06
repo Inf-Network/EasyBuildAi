@@ -32,6 +32,7 @@ import cn.infnetwork.easybuildai.session.TestApprovalProvider
 import org.bukkit.plugin.ServicePriority
 import net.md_5.bungee.api.chat.ClickEvent
 import org.bukkit.plugin.java.JavaPlugin
+import org.bukkit.scheduler.BukkitTask
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.net.URI
@@ -41,6 +42,7 @@ import java.util.UUID
 
 class EasyBuildAiPlugin : JavaPlugin() {
     private var pairingHttp: PairingHttp? = null
+    private var tlsRenewal: BukkitTask? = null
     private var approvals: BuildApprovals? = null
     private var restorePreview: RestorePreview? = null
     private var nameAnvil: NameAnvil? = null
@@ -123,6 +125,8 @@ class EasyBuildAiPlugin : JavaPlugin() {
     }
 
     override fun onDisable() {
+        tlsRenewal?.cancel()
+        tlsRenewal = null
         statusMenu?.close()
         nameAnvil?.closeAll()
         restorePreview?.closeAll()
@@ -168,8 +172,11 @@ class EasyBuildAiPlugin : JavaPlugin() {
         }
 
     private fun enablePairing(publicUrl: String, serverId: UUID, keys: PairingKeyStore): PairingService {
-        val tlsMode = config.getString("tls.mode", "off")
         val url = URI(publicUrl)
+        val configuredMode = config.getString("tls.mode", "auto")
+        val tlsMode = if (configuredMode == "auto") {
+            if (url.scheme == "https" && url.path.isEmpty()) "self-signed" else "off"
+        } else configuredMode
         if (tlsMode != "off") {
             require(url.scheme == "https" && url.path.isEmpty()) { "内置 HTTPS 的 public-base-url 必须使用 HTTPS 且不带路径" }
         }
@@ -182,11 +189,11 @@ class EasyBuildAiPlugin : JavaPlugin() {
                 require(!password.isNullOrEmpty()) { "请为游戏服进程设置 EBAI_TLS_KEYSTORE_PASSWORD" }
                 PairingTls.load(dataFolder.toPath().resolve(file), password)
             }
-            else -> throw IllegalArgumentException("tls.mode 须为 off、self-signed 或 pkcs12")
+            else -> throw IllegalArgumentException("tls.mode 须为 auto、off、self-signed 或 pkcs12")
         }
         val service = PairingService(serverId, publicUrl, keys)
         val notified = mutableSetOf<UUID>()
-        pairingHttp = PairingHttp(config.getInt("pairing-port"), service, { confirmation ->
+        val http = PairingHttp(config.getInt("pairing-port"), service, { confirmation ->
             server.scheduler.runTask(this, Runnable {
                 val player = server.getPlayer(confirmation.player) ?: return@Runnable
                 MessageTone.INFO.send(
@@ -204,6 +211,17 @@ class EasyBuildAiPlugin : JavaPlugin() {
         }, { actor, session, request, raw, credential ->
             requireNotNull(buildRuntime) { "施工服务尚未启动" }.handle(actor, session, request, raw, credential).get(30, java.util.concurrent.TimeUnit.SECONDS).toString()
         }, tls, config.getString("tls.bind-address", "127.0.0.1")!!)
+        pairingHttp = http
+        if (tlsMode == "self-signed") {
+            val directory = dataFolder.toPath().resolve("tls")
+            tlsRenewal = server.scheduler.runTaskTimerAsynchronously(this, Runnable {
+                try {
+                    PairingTls.renewIfNeeded(directory, url.host)?.let(http::replaceTls)
+                } catch (failure: Exception) {
+                    logger.warning("EasyBuildAi 自签名证书续期失败：${failure.javaClass.simpleName}。下次检查将重试。")
+                }
+            }, 72_000, 72_000)
+        }
         return service
     }
 }

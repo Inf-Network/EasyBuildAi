@@ -3,8 +3,9 @@ public-base-url: ''
 # Forward /v1/ HTTP and WebSocket requests from that base URL to this loopback port.
 pairing-port: 20382
 tls:
-  # off: 本机 HTTP / 反代终止 TLS；self-signed: 自动生成；pkcs12: 自备证书。
-  mode: 'off'
+  # auto: 无路径 HTTPS 地址自动生成证书；反代终止 TLS 时显式用 off。
+  # self-signed: 自动生成；pkcs12: 自备证书。
+  mode: 'auto'
   # 仅内置 HTTPS 使用。对外直连时设为服务端网卡地址或 0.0.0.0。
   bind-address: '127.0.0.1'
   # 相对于插件数据目录，也可用绝对路径。密码由 EBAI_TLS_KEYSTORE_PASSWORD 提供。

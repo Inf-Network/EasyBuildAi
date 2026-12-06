@@ -76,6 +76,10 @@ internal class PairingHttp @JvmOverloads constructor(
 
     val listeningPort: Int get() = (server.listenerInfo.single().address as InetSocketAddress).port
 
+    @Synchronized fun replaceTls(context: SSLContext) {
+        server.listenerInfo?.singleOrNull()?.setSslContext(context)
+    }
+
     private fun handle(exchange: HttpServerExchange) {
         val path = exchange.requestURI
         if (path == "/v1/info" && exchange.requestMethod.equalToString("GET")) {
@@ -161,7 +165,7 @@ internal class PairingHttp @JvmOverloads constructor(
         responseSender.send(value, UTF_8)
     }
 
-    override fun close() {
+    @Synchronized override fun close() {
         workers.shutdownNow()
         server.stop()
     }

@@ -91,13 +91,13 @@ EasyBuildAi 首次启用时自动生成并保存自己的 `server-id`，即使�
 public-base-url: 'https://build.example.net:20382'
 pairing-port: 20382
 tls:
-  mode: 'self-signed'
+  mode: 'auto'
   bind-address: '0.0.0.0'
 ```
 
-首次启动时，插件用 JDK 的 `keytool` 在 `plugins/EasyBuildAi/tls/self-signed/` 生成 `server.p12`（含私钥）、`password` 和公开证书 `server.crt`。证书有效期为 365 天，绑定 `public-base-url` 的主机名或 IP，重启时复用。主机名变更或证书到期时，停服后将 `self-signed` 目录移到备份位置，再启动并更新客户端信任的证书。
+`tls.mode` 默认为 `auto`。配置不带路径的 HTTPS 地址时，插件首次启动会用 JDK 的 `keytool` 在 `plugins/EasyBuildAi/tls/self-signed/` 生成证书。证书有效期为 365 天，绑定 `public-base-url` 的主机名或 IP。启动时和运行期间每小时检查一次，在到期前 7 天内或已到期时沿用原私钥续签，新连接使用续签后的证书。将 `server.p12` 和 `password` 保留在服务端。
 
-通过可信渠道把 `server.crt` 发给 MCP 用户。给 MCP 的 Node.js 进程设置 `NODE_EXTRA_CA_CERTS` 为本机证书的绝对路径，然后重启 MCP。`server.p12` 和 `password` 保留在服务端。
+MCP 首次连接时验证证书的主机名和有效期，再将自签名证书的公钥按主机和端口记入 `~/.easybuildai/tls-pins/`。HTTPS 和 WSS 共用信任记录，沿用原私钥续签时可直接重连。首次连接依赖当时的网络可信。若服务器确实更换了密钥，先通过可信渠道核对新身份，再移除报错中指定的旧记录。已有配置显式设为 `off` 的服可改为 `auto` 启用此模式。
 
 自备证书时，将带私钥和完整证书链的 PKCS#12 文件放在 `plugins/EasyBuildAi/tls/server.p12`，配置 `tls.mode: 'pkcs12'`，并给游戏服进程设置 `EBAI_TLS_KEYSTORE_PASSWORD`。`tls.keystore` 可以指定其他路径。有 PEM 私钥和完整证书链时，可以用 `openssl pkcs12 -export -inkey privkey.pem -in fullchain.pem -out server.p12` 打包。使用反代时保留 `tls.mode: 'off'`，证书和私钥由反代管理。
 
