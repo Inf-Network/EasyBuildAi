@@ -31,7 +31,6 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | 命令 | 说明 | 权限 | 默认 |
 | --- | --- | --- | --- |
 | `/easybuildai version` | 查看插件版本，支持控制台 | `easybuildai.command.version` | 所有人 |
-
 | `/easybuildai selection` | 查看自己的 WorldEdit 选区，仅限游戏内 | `easybuildai.command.selection` | 所有人 |
 | `/easybuildai start` | 审批当前长方体选区并创建施工会话 | `easybuildai.command.start` | 所有人 |
 | `/easybuildai resume [uuid]` | 复制原会话恢复提示词；多个会话先选择 | `easybuildai.command.status` | 所有人 |
