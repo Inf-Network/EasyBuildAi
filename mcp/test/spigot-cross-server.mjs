@@ -183,13 +183,12 @@ async function pair(state, client, tool) {
     const code = await message(client, /配对码 ([\w-]{32})/, () => client.bot.chat("/ebai help"));
     assert(client.inbox.slice(start).some(entry => entry.toString().includes("本服连接地址：" + state.url)),
         "The help message must show the configured address directly");
-    const install = /(npx --yes @infnetwork\/easybuildai-mcp@1\.1\.1)/;
-    assert(client.inbox.slice(start).some(entry => findString(entry.json, install)),
-        "The help message must offer the full MCP launch command");
+    const prompt = `请用 \`@infnetwork/easybuildai-mcp\` 的 pair 工具连接 ${state.url}，` +
+        `使用配对码 ${code} 发起配对，如果没有请安装并配置latest。发起后告诉我回游戏确认。`;
+    const copyPrompt = /^(请用 `@infnetwork\/easybuildai-mcp` 的 pair 工具连接 .+)$/;
+    assert.equal(client.inbox.slice(start).map(entry => findString(entry.json, copyPrompt)).find(Boolean), prompt);
     assert(client.inbox.slice(start).some(entry => entry.toString().includes("复制安装并配对提示词")),
         "The help message must show the install-prompt button");
-    assert(!client.inbox.slice(start).some(entry => entry.toString().includes("npx --yes")),
-        "The install command must be in the clipboard prompt, not in visible chat");
     const result = await message(client, /(\/(?:easybuildai|ebai) key confirm [\w-]+)/, () => {
         state.pair = tool("pair", { server: state.url, code });
     });
