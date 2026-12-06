@@ -47,13 +47,13 @@ internal class SessionStore(path: Path, val db: BuildDatabase = BuildDatabase(pa
                     }
                     db.markImported()
                 }
+                // Sessions written by the interim trash implementation use the same lifecycle as finish.
+                all().filter { it.state == "DELETED" }.forEach { save(it.copy(state = "CLOSED")) }
             }
         } catch (failure: Throwable) { db.close(); throw failure }
     }
-    fun find(id: UUID): BuildSession? = findIncludingDeleted(id)?.takeUnless { it.state == "DELETED" }
-    fun all(): List<BuildSession> = allIncludingDeleted().filterNot { it.state == "DELETED" }
-    fun findIncludingDeleted(id: UUID): BuildSession? = db.get("session", id, BuildSession::class.java)
-    fun allIncludingDeleted(): List<BuildSession> = db.list("session", BuildSession::class.java)
+    fun find(id: UUID): BuildSession? = db.get("session", id, BuildSession::class.java)
+    fun all(): List<BuildSession> = db.list("session", BuildSession::class.java)
     fun save(session: BuildSession) = db.put("session", session.id, session.id, session)
     fun busy(id: UUID): Boolean = db.list("task", BuildTask::class.java, id).any { it.busy() }
     fun conflicts(world: UUID, region: BuildRegion, except: UUID? = null): Boolean = all().any {

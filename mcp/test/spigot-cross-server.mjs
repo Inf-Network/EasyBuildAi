@@ -312,23 +312,9 @@ try {
     assert.equal((await tool("history", { work_ref: refB })).commits[0].id, checkpointB.commit_id);
     await checkBlock(b, "gold_block");
 
-    const deleteB = await statusAction(two, second, /(状态：活跃)/, "delete");
-    await message(two, /(工程已移到回收站)/, () => two.bot.chat(deleteB));
-    await tool("status", { work_ref: refB }, true);
-    await tool("history", { work_ref: refB }, true);
-    assert.deepEqual((await tool("list_sessions", { server: b.url })).sessions, []);
-    const trashStart = two.inbox.length;
-    await message(two, /(工程回收站)/, () => two.bot.chat("/ebai trash"));
-    const restoreB = await until(() => two.inbox.slice(trashStart).map(entry =>
-        findString(entry.json, new RegExp("(/ebai undelete " + second + ")"))).find(Boolean), "trash restore button");
-    await message(two, /(已从回收站恢复为已结束工程)/, () => two.bot.chat(restoreB));
-    assert.equal((await tool("status", { work_ref: refB })).session.state, "CLOSED");
-    assert.equal((await tool("history", { work_ref: refB })).commits[0].id, checkpointB.commit_id);
-    await checkBlock(b, "gold_block");
-    await message(two, /(工程已移到回收站)/, () => two.bot.chat("/ebai delete " + overlap));
     await message(two, /(将永久删除会话)/, () => two.bot.chat("/ebai admin session delete " + overlap));
     await message(two, /(已永久删除会话及历史)/, () => two.bot.chat("/ebai admin session delete " + overlap + " confirm"));
-    await message(two, /(回收站内找不到自己的工程)/, () => two.bot.chat("/ebai undelete " + overlap));
+    await message(two, /(找不到施工会话)/, () => two.bot.chat("/ebai reopen " + overlap));
 
     await message(one, /(已撤销 EasyBuildAi 配对)/, () => one.bot.chat("/ebai key revoke"));
     await tool("plan", { work_ref: refA, plan: blocks("minecraft:dirt") }, true);
@@ -340,7 +326,7 @@ try {
     await tool("resume_session", { server: a.url, uuid: first }, true);
     one.bot.quit();
     assert.equal((await tool("status", { work_ref: refB })).tasks.length, 1);
-    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen, trash recovery and admin purge.");
+    console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen and admin purge.");
 } finally {
     await stop(mcp);
     for (const state of servers) {

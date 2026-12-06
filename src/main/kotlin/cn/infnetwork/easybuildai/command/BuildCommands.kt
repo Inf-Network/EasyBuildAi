@@ -38,9 +38,6 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
                 *lifecycleActions(player, session))
         }
         if (page < pages) MessageTone.INFO.send(player, "还有更多会话", action("下一页", "/ebai sessions ${page + 1}"))
-        if (player.hasPermission("easybuildai.command.undelete")) {
-            MessageTone.INFO.send(player, "已删除的工程", action("打开回收站", "/ebai trash"))
-        }
     }
     @CommandHandler(path = "/easybuildai status", description = "列出自己的建筑会话", permission = "easybuildai.command.sessions", allowConsole = false)
     fun statusList(player: Player) = sessions(player)
@@ -148,44 +145,9 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
     }
     @CommandHandler(path = "/easybuildai rollback <uuid> <task>", description = "按任务记录回滚", permission = "easybuildai.command.restore", allowConsole = false)
     fun rollback(player: Player, uuid: SessionRef, task: TaskRef) = call(player, uuid, "rollback", "task_id", task.id.toString())
-    @CommandHandler(path = "/easybuildai delete <uuid>", description = "将自己的工程移到回收站", permission = "easybuildai.command.delete", allowConsole = false)
-    fun softDelete(player: Player, uuid: SessionRef) {
-        runtime.moveToTrash(player.uniqueId, uuid.id).whenComplete { _, failure -> runtime.onMain {
-            if (failure != null) lifecycleError(player, failure)
-            else MessageTone.SUCCESS.send(player, "工程已移到回收站，选区已释放，历史已保留。",
-                *lifecycleActions(player, store.findIncludingDeleted(uuid.id)))
-        } }
-    }
-
-    @CommandHandler(path = "/easybuildai undelete <uuid>", description = "从回收站恢复自己的工程", permission = "easybuildai.command.undelete", allowConsole = false)
-    fun undelete(player: Player, uuid: SessionRef) {
-        runtime.undelete(player.uniqueId, uuid.id).whenComplete { _, failure -> runtime.onMain {
-            if (failure != null) lifecycleError(player, failure)
-            else MessageTone.SUCCESS.send(player, "已从回收站恢复为已结束工程。",
-                action("查看工程", "/ebai status ${uuid.id}"), *lifecycleActions(player, store.find(uuid.id)))
-        } }
-    }
-
-    @CommandHandler(path = "/easybuildai trash", description = "查看自己的工程回收站", permission = "easybuildai.command.undelete", allowConsole = false)
-    fun trash(player: Player) = trashPage(player, 1)
-
-    @CommandHandler(path = "/easybuildai trash <page>", description = "分页查看工程回收站", permission = "easybuildai.command.undelete", allowConsole = false)
-    fun trashPage(player: Player, page: Int) {
-        val deleted = store.allIncludingDeleted().filter { it.player == player.uniqueId && it.state == "DELETED" }
-            .sortedByDescending { it.activity }
-        val pages = maxOf(1, (deleted.size + 7) / 8)
-        if (page !in 1..pages) return MessageTone.ERROR.send(player, "页码应在 1..$pages 内。")
-        MessageTone.HEADING.send(player, "工程回收站 · ${deleted.size} 个 · $page/$pages 页")
-        deleted.drop((page - 1) * 8).take(8).forEach { session ->
-            MessageTone.INFO.send(player, session.name, MessageAction.copy("复制 UUID", session.id.toString()),
-                *lifecycleActions(player, session))
-        }
-        if (page < pages) MessageTone.INFO.send(player, "还有更多工程", action("下一页", "/ebai trash ${page + 1}"))
-    }
-
     @CommandHandler(path = "/easybuildai admin session delete <uuid>", description = "确认后永久删除会话及历史", permission = "easybuildai.admin.session.delete", allowConsole = false)
-    fun confirmPurgePrompt(player: Player, uuid: SessionRef) {
-        val session = store.findIncludingDeleted(uuid.id) ?: return MessageTone.ERROR.send(player, "会话不存在。")
+    fun delete(player: Player, uuid: SessionRef) {
+        val session = store.find(uuid.id) ?: return MessageTone.ERROR.send(player, "会话不存在。")
         confirmations[player.uniqueId] = uuid.id to (System.currentTimeMillis() + 30000)
         MessageTone.WARNING.send(player, "将永久删除会话及 ${runtime.operations.history(uuid.id).size} 个提交。\n会话：${session.name}\n世界方块不受影响。",
             action("确认永久删除", "/ebai admin session delete ${uuid.id} confirm"))
@@ -194,7 +156,7 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
     fun confirmDelete(player: Player, uuid: SessionRef) {
         val pending = confirmations.remove(player.uniqueId)
         if (pending == null || pending.first != uuid.id || pending.second < System.currentTimeMillis()) return MessageTone.ERROR.send(player, "确认已过期，请重新发起删除。")
-        runtime.purge(player.uniqueId, uuid.id).whenComplete { _, failure -> runtime.onMain {
+        runtime.delete(uuid.id, player.uniqueId).whenComplete { _, failure -> runtime.onMain {
             if (failure == null) MessageTone.SUCCESS.send(player, "已永久删除会话及历史。")
             else MessageTone.ERROR.send(player, failure.cause?.message ?: failure.message ?: "删除失败")
         } }
@@ -228,20 +190,11 @@ internal class BuildCommands(private val plugin: JavaPlugin, private val store: 
 }
 
 internal fun lifecycleActions(player: Player, session: BuildSession?): Array<MessageAction> {
-    if (session == null) return emptyArray()
-    return buildList {
-        fun addAction(command: String, label: String, hint: String) {
-            if (player.hasPermission("easybuildai.command.$command")) {
-                add(MessageAction(label, hint, ClickEvent(ClickEvent.Action.RUN_COMMAND, "/ebai $command ${session.id}")))
-            }
-        }
-        when (session.state) {
-            "ACTIVE" -> addAction("finish", "结束施工", "停止后续施工并释放选区，保留历史")
-            "CLOSED" -> addAction("reopen", "重新开启", "重新审批并占用原选区")
-            "DELETED" -> addAction("undelete", "恢复工程", "恢复为已结束工程")
-        }
-        if (session.state == "ACTIVE" || session.state == "CLOSED") {
-            addAction("delete", "移到回收站", "释放选区，之后可从回收站恢复")
-        }
-    }.toTypedArray()
+    val (command, label, hint) = when (session?.state) {
+        "ACTIVE" -> Triple("finish", "结束施工", "停止后续施工并释放选区，保留历史")
+        "CLOSED" -> Triple("reopen", "重新开启", "重新审批并占用原选区")
+        else -> return emptyArray()
+    }
+    if (!player.hasPermission("easybuildai.command.$command")) return emptyArray()
+    return arrayOf(MessageAction(label, hint, ClickEvent(ClickEvent.Action.RUN_COMMAND, "/ebai $command ${session.id}")))
 }

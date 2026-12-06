@@ -76,7 +76,7 @@ class ConstructionHarness {
             } finally {
                 ticking.shutdownNow(); ticking.awaitTermination(2, TimeUnit.SECONDS);
                 engine.close(); io.shutdown(); io.awaitTermination(5, TimeUnit.SECONDS);
-                database.transaction(() -> { operations.purge(session.getId(), "integration"); return kotlin.Unit.INSTANCE; });
+                database.transaction(() -> { operations.delete(session.getId(), "integration"); return kotlin.Unit.INSTANCE; });
             }
         }
     }

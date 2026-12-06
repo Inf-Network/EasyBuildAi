@@ -39,6 +39,24 @@ class SessionStoreTest {
         assertTrue(prompt.contains("(0, 0, 0) 到 (31, 15, 23)，包含两个端点"))
     }
 
+    @Test fun `interim trash records load as closed without changing history or holding the region`() {
+        val path = directory.resolve("sessions.properties")
+        val original = SessionStore(path).use { store ->
+            val session = assertNotNull(store.create(player, server, world, region))
+            val operations = cn.infnetwork.easybuildai.construction.BuildOperations(store)
+            operations.commit(session, player, "保留的版本")
+            assertNotNull(store.find(session.id)).copy(state = "DELETED").also(store::save)
+        }
+        SessionStore(path).use { store ->
+            val restored = assertNotNull(store.find(original.id))
+            assertEquals(original.copy(state = "CLOSED"), restored)
+            assertFalse(store.conflicts(world, region))
+            val operations = cn.infnetwork.easybuildai.construction.BuildOperations(store)
+            assertEquals("保留的版本", operations.history(original.id).single().message)
+            assertEquals("ACTIVE", operations.reopen(restored).state)
+        }
+    }
+
     @Test fun `recovery filters identity and lifecycle without refreshing activity`() {
         SessionStore(directory.resolve("filter.properties")).use { store ->
             val session = assertNotNull(store.create(player, server, world, region))

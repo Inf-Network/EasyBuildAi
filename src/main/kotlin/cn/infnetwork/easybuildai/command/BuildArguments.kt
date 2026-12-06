@@ -34,18 +34,12 @@ internal class BuildArguments(private val store: SessionStore, private val type:
         val args = context.source.args
         val historyBypass = args.firstOrNull() in setOf("restore", "rollback") && player.hasPermission("easybuildai.history.bypass")
         val admin = args.take(3) == listOf("admin", "session", "delete") && player.hasPermission("easybuildai.admin.session.delete")
-        val candidates = when {
-            admin -> store.allIncludingDeleted()
-            args.firstOrNull() == "undelete" -> store.allIncludingDeleted().filter { it.state == "DELETED" }
-            else -> store.all()
-        }
-        val accessible = candidates.filter { it.player == player.uniqueId || historyBypass || admin }
+        val accessible = store.all().filter { it.player == player.uniqueId || historyBypass || admin }
         val values = when (type) {
             SessionRef::class.java -> accessible.filter {
                 when (args.firstOrNull()) {
                     "finish" -> it.state == "ACTIVE"
                     "reopen" -> it.state == "CLOSED"
-                    "delete" -> it.state != "FINISHING"
                     else -> true
                 }
             }.map { it.id.toString() }

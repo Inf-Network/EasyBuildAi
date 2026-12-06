@@ -27,7 +27,7 @@ PostgreSQL 的 TLS 参数。每个游戏服使用独立数据库，避免多个�
 `storage/DatabaseHelper.kt` 初始化数据库连接，`BuildTables.kt` 用 Exposed 定义表。
 `construction/BuildDatabase.kt` 通过 Exposed 事务完成写入，只在提交成功后发布新的内存快照，
 游戏主线程查询会话和任务时不执行远程数据库查询。会话、计划、任务、checkpoint 和请求去重记录
-保存在带 `ebai_` 前缀的表中；普通删除只更新会话状态。管理员确认永久删除和到期清理会在同一事务移除会话及关联历史，并写入审计记录。
+保存在带 `ebai_` 前缀的表中；删除及关联历史清理在同一事务完成，并写入审计记录。
 schema 版本保存在 `ebai_metadata`，不识别的版本拒绝加载。
 
 首次启动分别导入 `plugins/EasyBuildAi/player-keys.properties` 中已确认的玩家公钥和

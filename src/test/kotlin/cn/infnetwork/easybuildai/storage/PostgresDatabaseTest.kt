@@ -39,7 +39,7 @@ class PostgresDatabaseTest {
             assertNotNull(store.find(sessionId))
             assertEquals(receipt, operations.retry(actor, sessionId, "plan", request, "digest") { error("duplicate") }.toString())
             assertEquals(1, operations.history(sessionId).size)
-            store.db.transaction { operations.purge(sessionId, "test") }
+            store.db.transaction { operations.delete(sessionId, "test") }
             assertNull(store.find(sessionId))
             assertTrue(operations.history(sessionId).isEmpty())
         }

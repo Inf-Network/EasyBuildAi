@@ -40,15 +40,12 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | `/easybuildai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai name <uuid> <名称>` | 设置或修改名称，支持空格 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai tp <uuid>` | 安全传送到自己的建筑 | `easybuildai.command.teleport` | 所有人 |
-| `/easybuildai finish <uuid>` | 结束自己的工程，释放选区并保留历史 | `easybuildai.command.finish` | 所有人 |
+| `/easybuildai finish <uuid>` | 软删除自己的工程，释放选区并保留历史 | `easybuildai.command.finish` | 所有人 |
 | `/easybuildai reopen <uuid>` | 重新审批原选区并开启原工程 | `easybuildai.command.reopen` | 所有人 |
 | `/easybuildai commit <uuid> [说明]` | 保存建筑提交 | `easybuildai.command.commit` | 所有人 |
 | `/easybuildai history <uuid>` | 查看提交历史 | `easybuildai.command.status` | 所有人 |
 | `/easybuildai restore <uuid> <提交ID>` | 回溯到建筑提交 | `easybuildai.command.restore` | 所有人 |
 | `/easybuildai rollback <uuid> <任务ID>` | 按施工日志回滚 | `easybuildai.command.restore` | 所有人 |
-| `/easybuildai delete <uuid>` | 将自己的工程移到回收站 | `easybuildai.command.delete` | 所有人 |
-| `/easybuildai trash [页码]` | 查看自己的工程回收站 | `easybuildai.command.undelete` | 所有人 |
-| `/easybuildai undelete <uuid>` | 从回收站恢复为已结束工程 | `easybuildai.command.undelete` | 所有人 |
 | `/easybuildai admin session delete <uuid>` | 确认后永久删除会话及历史 | `easybuildai.admin.session.delete` | OP |
 
 别名为 `/ebai`，根命令帮助、参数解析和 Tab 补全交由 CommandSystem 处理。
