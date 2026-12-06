@@ -7,7 +7,7 @@
 
 | 命令 | 行为 | 权限（默认） |
 | --- | --- | --- |
-| `/ebai sessions [页码]` | 每页 8 条，查看自己全部会话、名称和活跃状态；点击查看、传送或输入名称 | `easybuildai.command.sessions`（所有人） |
+| `/ebai sessions [页码]` | 每页 8 条，查看自己的会话。在同一排点击查看、传送、命名或复制活动会话的恢复提示词 | `easybuildai.command.sessions`（所有人） |
 | `/ebai status` | 打开自己的会话列表 | `easybuildai.command.sessions`（所有人） |
 | `/ebai status <uuid>` | 查看范围、最近 5 个任务的状态、已处理/总数、冲突和失败原因 | `easybuildai.command.status`（所有人） |
 | `/ebai name <uuid>` | 打开铁砧命名界面，点结果槽保存，关闭不保存 | `easybuildai.command.name`（所有人） |
