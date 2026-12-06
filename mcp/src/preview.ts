@@ -189,8 +189,3 @@ export async function refreshPreview(ref: string) {
     try { return await pending; }
     finally { refreshes.delete(id); }
 }
-
-export function worldBlock(view: View, x: number, y: number, z: number): string | undefined {
-    const section = view.sections.get(`${x & ~15},${y & ~15},${z & ~15}`);
-    return section?.palette[section.indices[(y & 15) * 256 + (z & 15) * 16 + (x & 15)]] || undefined;
-}

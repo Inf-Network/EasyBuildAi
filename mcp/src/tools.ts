@@ -54,7 +54,7 @@ export function registerConstruction(mcp: McpServer) {
         return { ...coverage(view), refreshing: view.sections.size < view.total };
     }));
     mcp.registerTool("render_world", {
-        description: "Render the in-memory snapshot as a voxel PNG. Coordinates are relative to the session origin. Optional simulated blocks show local AI construction, rollback, or restore predictions and do not change the world. Missing sections are not verified air.",
+        description: "Render the in-memory snapshot as a textured PNG using Lodestone. Coordinates are relative to the session origin. Optional simulated blocks show local AI construction, rollback, or restore predictions and do not change the world. Missing sections are not verified air.",
         inputSchema: previewRef.extend({
             camera: z.object({ position, target: position, fov: z.number().min(15).max(100).default(45) }).optional(),
             simulated_plan: planSchema.optional(),
@@ -63,7 +63,7 @@ export function registerConstruction(mcp: McpServer) {
         try {
             const { view, status } = await previewStatus(work_ref);
             if (!view.sections.size) throw Error("Preview is still warming up; poll preview_status");
-            const rendered = renderWorld(view, camera, simulated_plan?.blocks);
+            const rendered = await renderWorld(view, camera, simulated_plan?.blocks);
             const metadata = { ...status, camera: rendered.camera, simulated_blocks: simulated_plan?.blocks.length ?? 0 };
             return { structuredContent: metadata, content: [
                 { type: "text" as const, text: JSON.stringify(metadata) },
