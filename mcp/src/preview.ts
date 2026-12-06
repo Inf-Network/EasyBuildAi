@@ -9,6 +9,7 @@ type Section = { palette: string[]; indices: Uint16Array };
 export type View = {
     origin: Position; regions: Region[]; total: number; sequence: number; bytes: number; received: number;
     sections: Map<string, Section>;
+    refreshing: Set<string>;
 };
 const subscriptions = new Map<string, Promise<{ socket: WebSocket; view: View }>>();
 const scope = (work: Work) => `${work.server}|${work.serverId}|${work.player}|${work.session}`;
@@ -58,7 +59,31 @@ export function ingest(view: View, compressed: ArrayBuffer) {
     view.bytes += size({ palette, indices }) - (previous ? size(previous) : 0);
     if (view.bytes > 96 * 1024 * 1024) throw Error("Preview cache limit reached");
     view.sections.set(key, { palette, indices });
+    if (!delta) view.refreshing.delete(key);
     view.sequence = sequence;
+}
+
+function applyCoverage(view: View | undefined, message: string): View {
+    const { sections: total, origin, regions } = JSON.parse(message);
+    const vector = (v: unknown, length: number) => Array.isArray(v) && v.length === length && v.every(Number.isSafeInteger);
+    if (!Number.isSafeInteger(total) || total < 1 || total > 8192 || !vector(origin, 3) ||
+        !Array.isArray(regions) || regions.length < 1 || regions.length > 32 || !regions.every(r => vector(r, 6))) {
+        throw Error("Invalid preview coverage");
+    }
+    if (!view) return { origin, regions, total, sequence: 0, bytes: 0, received: 0, sections: new Map(), refreshing: new Set() };
+    if (total < view.total || !view.origin.every((value, axis) => value === origin[axis]) ||
+        !view.regions.every((old, i) => regions[i] && old.every((value, axis) => value === regions[i][axis]))) {
+        throw Error("Invalid preview expansion");
+    }
+    const additions: Region[] = regions.slice(view.regions.length);
+    for (const key of view.sections.keys()) {
+        const coordinates = key.split(",").map(Number);
+        if (additions.some(region => coordinates.every((value, axis) =>
+            value <= region[axis + 3] && value + 15 >= region[axis]))) view.refreshing.add(key);
+    }
+    view.regions = regions;
+    view.total = total;
+    return view;
 }
 
 export async function subscribe(work: Work) {
@@ -100,16 +125,13 @@ async function open(work: Work, onClose: () => void) {
         });
         socket.addEventListener("message", event => {
             try {
-                if (typeof event.data === "string" && !view) {
-                    const { sections: total, origin, regions } = JSON.parse(event.data);
-                    const vector = (v: unknown, length: number) => Array.isArray(v) && v.length === length && v.every(Number.isSafeInteger);
-                    if (!Number.isSafeInteger(total) || total < 1 || total > 8192 || !vector(origin, 3) ||
-                        !Array.isArray(regions) || regions.length < 1 || regions.length > 33 || !regions.every(r => vector(r, 6))) {
-                        throw Error("Invalid preview coverage");
+                if (typeof event.data === "string") {
+                    const first = !view;
+                    view = applyCoverage(view, event.data);
+                    if (first) {
+                        clearTimeout(deadline);
+                        resolve({ socket, view });
                     }
-                    view = { origin, regions, total, sequence: 0, bytes: 0, received: 0, sections: new Map() };
-                    clearTimeout(deadline);
-                    resolve({ socket, view });
                 } else if (view && event.data instanceof ArrayBuffer) {
                     ingest(view, event.data);
                     view.received += event.data.byteLength;

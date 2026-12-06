@@ -315,13 +315,24 @@ async function benchmarkPreview() {
     const restored = await tool("restore", { work_ref, commit_id: checkpoint.commit_id });
     await completed(tool, work_ref, restored.task_id);
     assert.equal((await preview()).sequence, edited.sequence, "AI rollback and restore must not send incremental frames");
+    await message(player, /(施工范围已扩展，原点不变)/, () => player.bot.chat(`/ebai expand ${session} east 1`));
+    const expanded = await until(async () => {
+        const status = await preview();
+        return status.total_sections === 180 && status.ready_sections === 180 && status;
+    }, "preview coverage after expansion", 20000);
+    assert.equal(expanded.sequence, edited.sequence + 36, "Only new sections should be transmitted");
+    await message(player, /(施工范围已扩展，原点不变)/, () => player.bot.chat(`/ebai expand ${session} east 1`));
+    const refreshed = await until(async () => {
+        const status = await preview();
+        return status.sequence === expanded.sequence + 36 && status.ready_sections === 180 && status;
+    }, "preview coverage after same-section expansion", 20000);
     await tool("preview_stop", { work_ref });
     await delay(300);
     const reconnected = await preview();
-    assert.equal(reconnected.total_sections, complete.total_sections);
+    assert.equal(reconnected.total_sections, refreshed.total_sections);
     assert(reconnected.ready_sections < complete.ready_sections, "Reconnect starts a fresh snapshot");
     console.log(JSON.stringify({ baseline, baselineCpu, baselineSeconds, warm, warmCpu, warmSeconds, during,
-        readySeconds, complete, edits: { timings, elapsedMs: editsElapsedMs,
+        readySeconds, complete, expansion: { expanded, refreshed }, edits: { timings, elapsedMs: editsElapsedMs,
             bytes: edited.compressed_bytes - complete.compressed_bytes, frames: edited.sequence - complete.sequence, tick: editTicks } }, null, 2));
     await message(player, /(已撤销 EasyBuildAi 配对)/, () => player.bot.chat("/ebai key revoke"));
     await delay(200);

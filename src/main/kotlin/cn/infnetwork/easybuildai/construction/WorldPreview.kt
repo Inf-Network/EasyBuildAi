@@ -1,5 +1,6 @@
 package cn.infnetwork.easybuildai.construction
 
+import cn.infnetwork.easybuildai.api.BuildRegion
 import cn.infnetwork.easybuildai.pairing.PairingService
 import cn.infnetwork.easybuildai.session.BuildSession
 import com.google.gson.Gson
@@ -29,18 +30,42 @@ internal class WorldPreview(
     private val runtime: BuildRuntime,
     private val pairing: PairingService,
 ) : Listener, AutoCloseable {
-    private class Subscription(val session: BuildSession, val auth: PairingService.BuildAuthentication) {
+    private class Subscription(var session: BuildSession, val auth: PairingService.BuildAuthentication) {
+        var areas = session.areas
+            private set
+        private val sections = hashSetOf<PreviewSection>()
         val pending = linkedSetOf<PreviewSection>()
         val dirty = linkedMapOf<PreviewSection, BitSet>()
         var sequence = 0
+        var coveragePending = true
+        @Volatile var active = true
+        val sectionCount get() = sections.size
 
-        init {
-            for (area in session.areas) {
+        init { enqueue(areas) }
+
+        fun update(current: BuildSession): Boolean {
+            if (current === session) return true
+            val updated = current.areas
+            if (current.world != session.world || updated.take(areas.size) != areas) return false
+            val additions = updated.drop(areas.size)
+            if (additions.isNotEmpty()) {
+                enqueue(additions)
+                areas = updated
+                coveragePending = true
+            }
+            session = current
+            return true
+        }
+
+        private fun enqueue(areas: List<BuildRegion>) {
+            for (area in areas) {
                 for (x in (area.minX() shr 4)..(area.maxX() shr 4)) {
                     for (z in (area.minZ() shr 4)..(area.maxZ() shr 4)) {
                         for (y in (area.minY() shr 4)..(area.maxY() shr 4)) {
-                            pending.add(PreviewSection(x shl 4, y shl 4, z shl 4))
-                            require(pending.size <= 8192) { "Preview area has too many sections" }
+                            val section = PreviewSection(x shl 4, y shl 4, z shl 4)
+                            sections.add(section)
+                            require(sections.size <= 8192) { "Preview area has too many sections" }
+                            pending.add(section)
                         }
                     }
                 }
@@ -48,7 +73,8 @@ internal class WorldPreview(
         }
     }
 
-    private val worker = Executors.newSingleThreadExecutor { Thread(it, "EasyBuildAi-preview-encode") }
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "EasyBuildAi-preview-stream") }
+    private val json = Gson()
     private val subscriptions = linkedMapOf<WebSocket, Subscription>()
     private val births = java.util.concurrent.ConcurrentHashMap<WebSocket, Long>()
     private val interval = plugin.config.getInt("world-preview.snapshot-interval-ticks", 4).coerceIn(2, 100)
@@ -57,7 +83,7 @@ internal class WorldPreview(
     private var ticks = 0L
     private var lastTick = System.nanoTime()
     private var cursor = 0
-    private var capture: Triple<WebSocket, Subscription, CompletableFuture<ByteArray>>? = null
+    private var outbound: CompletableFuture<Long>? = null
     private val socket = object : WebSocketServer(
         InetSocketAddress("127.0.0.1", plugin.config.getInt("world-preview.port", 20383)), 1,
         listOf(Draft_6455(emptyList(), 2048)),
@@ -87,13 +113,7 @@ internal class WorldPreview(
                 val session = requireNotNull(runtime.store.find(sessionId))
                 require(allowed(session, auth) && conn.isOpen && subscriptions.size < 8)
                 require(subscriptions.values.none { it.session.id == sessionId && it.auth.player == auth.player })
-                val subscription = Subscription(session, auth)
-                subscriptions[conn] = subscription
-                conn.send(Gson().toJson(mapOf(
-                    "sections" to subscription.pending.size,
-                    "origin" to listOf(session.region.minX(), session.region.minY(), session.region.minZ()),
-                    "regions" to session.areas.map { listOf(it.minX(), it.minY(), it.minZ(), it.maxX(), it.maxY(), it.maxZ()) },
-                )))
+                subscriptions[conn] = Subscription(session, auth)
             }.exceptionally { conn.close(1008); null }
         }
     }
@@ -118,26 +138,42 @@ internal class WorldPreview(
         births.forEach { (conn, opened) -> if (opened != Long.MAX_VALUE && now - opened > 5_000_000_000) conn.close(1008) }
         subscriptions.entries.removeIf { (conn, sub) ->
             val current = runtime.store.find(sub.session.id)
-            val invalid = !conn.isOpen || current == null || current.areas != sub.session.areas || !allowed(current, sub.auth)
-            if (invalid) conn.close(1008)
+            val invalid = !conn.isOpen || current == null || !allowed(current, sub.auth) ||
+                !runCatching { sub.update(current) }.getOrDefault(false)
+            if (invalid) {
+                sub.active = false
+                conn.close(1008)
+            }
             invalid
         }
-        capture?.let { (conn, sub, result) ->
+        outbound?.let { result ->
             if (!result.isDone) return
-            if (subscriptions[conn] == sub) {
-                if (now < nextSend) return
-                try {
-                    val bytes = result.join()
-                    conn.send(bytes)
-                    nextSend = now + (bytes.size + 10L) * 1_000_000_000 / bytesPerSecond
-                } catch (_: Exception) { conn.close(1011) }
-            }
-            capture = null
+            val sentUntil = result.join()
+            if (sentUntil != 0L) nextSend = sentUntil
+            outbound = null
         }
-        if (ticks % interval != 0L || tickGap > 60_000_000 || !runtime.previewCanCapture() || subscriptions.isEmpty()) return
+        if (subscriptions.isEmpty() || now < nextSend) return
+        subscriptions.entries.firstOrNull { (conn, sub) -> sub.coveragePending && !conn.hasBufferedData() }?.let { (conn, sub) ->
+            sub.coveragePending = false
+            val origin = sub.session.region
+            val areas = sub.areas
+            val count = sub.sectionCount
+            submit(conn, sub) {
+                val metadata = json.toJson(mapOf(
+                    "sections" to count,
+                    "origin" to listOf(origin.minX(), origin.minY(), origin.minZ()),
+                    "regions" to areas.map { listOf(it.minX(), it.minY(), it.minZ(), it.maxX(), it.maxY(), it.maxZ()) },
+                ))
+                if (!sub.active) return@submit 0
+                conn.send(metadata)
+                metadata.length
+            }
+            return
+        }
+        if (ticks % interval != 0L || tickGap > 60_000_000 || !runtime.previewCanCapture()) return
         val entries = subscriptions.entries.toList()
         val (conn, sub) = entries[Math.floorMod(cursor++, entries.size)]
-        if (conn.hasBufferedData() || now < nextSend) return
+        if (sub.coveragePending || conn.hasBufferedData()) return
         val world = Bukkit.getWorld(sub.session.world) ?: return
         repeat(minOf(16, sub.pending.size + sub.dirty.size)) {
             val queue = if (it == 0 && sub.dirty.isNotEmpty() && ticks % (interval * 4) != 0L) sub.dirty.keys else
@@ -157,18 +193,36 @@ internal class WorldPreview(
                 val initial = sub.pending.remove(section)
                 val changes = sub.dirty.remove(section)
                 val snapshot = world.getChunkAt(cx, cz).getChunkSnapshot(false, false, false)
-                val areas = sub.session.areas.filter { it.overlaps(section.bounds()) }
+                val bounds = section.bounds()
+                val areas = sub.areas.filter { it.overlaps(bounds) }
                 val sequence = ++sub.sequence
-                capture = Triple(conn, sub, CompletableFuture.supplyAsync({
-                    PreviewFrame.encode(sequence, section, areas, !initial) { x, y, z ->
+                submit(conn, sub) {
+                    val bytes = PreviewFrame.encode(sequence, section, areas, !initial) { x, y, z ->
                         if (initial || changes?.get(section.index(x, y, z)) == true) {
                             snapshot.getBlockData(x and 15, y, z and 15).asString
                         } else null
                     }
-                }, worker))
+                    if (!sub.active) return@submit 0
+                    conn.send(bytes)
+                    bytes.size
+                }
                 return
             }
         }
+    }
+
+    // The tick only submits when the previous job has completed, so neither encoding nor sends pile up.
+    private fun submit(conn: WebSocket, sub: Subscription, send: () -> Int) {
+        outbound = CompletableFuture.supplyAsync({
+            try {
+                if (!sub.active || !conn.isOpen) return@supplyAsync 0L
+                val bytes = send()
+                if (bytes == 0) 0L else System.nanoTime() + (bytes + 10L) * 1_000_000_000 / bytesPerSecond
+            } catch (_: Exception) {
+                conn.close(1011)
+                0L
+            }
+        }, worker)
     }
 
     private fun dirty(block: Block) {
@@ -193,6 +247,7 @@ internal class WorldPreview(
     override fun close() {
         HandlerList.unregisterAll(this)
         timer.cancel()
+        subscriptions.values.forEach { it.active = false }
         subscriptions.clear()
         worker.shutdownNow()
         socket.stop(500)
