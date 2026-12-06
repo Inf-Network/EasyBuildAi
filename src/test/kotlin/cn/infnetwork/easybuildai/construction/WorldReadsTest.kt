@@ -10,12 +10,12 @@ import kotlin.test.assertFailsWith
 class WorldReadsTest {
     @Test fun `inclusive limits reject out of bounds volume density and samples`() {
         val region = ReadRegion(0, 0, 0, 3, 3, 3, 1)
-        assertEquals(64L, region.validate(4, 4, 4, 64, 64, 1))
-        assertFailsWith<IllegalArgumentException> { region.validate(3, 4, 4, 64, 64, 1) }
-        assertFailsWith<IllegalArgumentException> { region.validate(4, 4, 4, 63, 64, 1) }
-        assertFailsWith<IllegalArgumentException> { region.validate(4, 4, 4, 64, 63, 1) }
-        assertFailsWith<IllegalArgumentException> { region.validate(4, 4, 4, 64, 64, 2) }
-        assertFailsWith<IllegalArgumentException> { region.copy(step = 0).validate(4, 4, 4, 64, 64, 1) }
+        assertEquals(64L, region.validate(BuildRegion(0, 0, 0, 3, 3, 3), 64, 64, 1))
+        assertFailsWith<IllegalArgumentException> { region.validate(BuildRegion(0, 0, 0, 2, 3, 3), 64, 64, 1) }
+        assertFailsWith<IllegalArgumentException> { region.validate(BuildRegion(0, 0, 0, 3, 3, 3), 63, 64, 1) }
+        assertFailsWith<IllegalArgumentException> { region.validate(BuildRegion(0, 0, 0, 3, 3, 3), 64, 63, 1) }
+        assertFailsWith<IllegalArgumentException> { region.validate(BuildRegion(0, 0, 0, 3, 3, 3), 64, 64, 2) }
+        assertFailsWith<IllegalArgumentException> { region.copy(step = 0).validate(BuildRegion(0, 0, 0, 3, 3, 3), 64, 64, 1) }
     }
     @Test fun `snapshots include only sampled chunks even across negative world coordinates`() {
         val request = ReadRegion(0, 0, 0, 63, 1, 63, 32)

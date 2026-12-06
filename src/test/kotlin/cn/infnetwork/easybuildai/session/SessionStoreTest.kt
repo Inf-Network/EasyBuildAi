@@ -36,7 +36,8 @@ class SessionStoreTest {
         assertTrue(prompt.contains("https://build.example.net/ebai"))
         assertTrue(prompt.contains(session.id.toString()))
         assertTrue(prompt.contains("施工完成后请告知我。"))
-        assertTrue(prompt.contains("(0, 0, 0) 到 (31, 15, 23)，包含两个端点"))
+        assertTrue(prompt.contains("MCP 的 session 工具"))
+        assertFalse(prompt.contains("(31, 15, 23)"))
         assertFalse(prompt.contains("read_heightmap"))
         assertFalse(prompt.contains("read_blocks"))
     }
@@ -96,9 +97,39 @@ class SessionStoreTest {
             val prompt = restored.resumePrompt("https://new.example/ebai", "RUNNING 4/12")
             assertTrue(prompt.contains(original.id.toString()))
             assertTrue(prompt.contains("https://new.example/ebai"))
-            assertTrue(prompt.contains("(31, 15, 23)"))
+            assertTrue(prompt.contains("MCP 的 session 工具"))
+            assertFalse(prompt.contains("(31, 15, 23)"))
             assertTrue(prompt.contains("RUNNING 4/12"))
             assertTrue(prompt.contains("避免重复施工"))
+        }
+    }
+
+    @Test fun `expansion preserves the origin and two approved regions across restart`() {
+        val path = directory.resolve("expand.properties")
+        val expanded = SessionStore(path).use { store ->
+            val original = assertNotNull(store.create(player, server, world, BuildRegion(15, 80, 0, 16, 82, 0)))
+            val operations = cn.infnetwork.easybuildai.construction.BuildOperations(store)
+            val detached = BuildRegion(19, 80, 0, 20, 82, 0)
+            val additions = operations.prepareExpansion(original, listOf(detached))
+            val first = operations.expand(original, additions)
+            val west = ExpansionDirection.WEST.slabs(first.areas, 1)
+            val result = operations.expand(first, west)
+            assertEquals(original.region, result.region)
+            assertTrue(result.containsRelative(-1, 0, 0))
+            assertTrue(result.containsRelative(4, 0, 0))
+            assertFalse(result.containsRelative(2, 0, 0))
+            assertFalse(BuildRegion(14, 80, 0, 19, 80, 0).coveredBy(result.areas))
+            assertTrue(BuildRegion(14, 80, 0, 16, 80, 0).coveredBy(result.areas))
+            assertTrue(store.conflicts(world, detached))
+            assertNotNull(store.create(player, server, world, BuildRegion(17, 80, 0, 18, 82, 0)))
+            assertFailsWith<IllegalArgumentException> {
+                operations.expand(result, listOf(BuildRegion(16, 80, 0, 18, 82, 0)))
+            }
+            assertFailsWith<IllegalArgumentException> { operations.expand(original, west) }
+            result
+        }
+        SessionStore(path).use { store ->
+            assertEquals(expanded, store.find(expanded.id))
         }
     }
 

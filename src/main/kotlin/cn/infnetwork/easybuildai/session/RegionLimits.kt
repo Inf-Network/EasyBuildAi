@@ -7,6 +7,22 @@ internal data class RegionLimits(val maxAxis: Long, val maxVolume: Long) {
         require(maxAxis in 1..60_000_000 && maxVolume > 0) { "Invalid session limits" }
     }
 
+    fun validateAreas(areas: List<BuildRegion>, minHeight: Int, maxHeight: Int,
+                      centerX: Double, centerZ: Double, borderSize: Double): String? {
+        val bounds = areas.envelope()
+        if (bounds.width() > maxAxis || bounds.height() > maxAxis || bounds.length() > maxAxis) {
+            return "工程范围单边尺寸超过上限 $maxAxis。"
+        }
+        var remaining = maxVolume
+        for (area in areas) {
+            validate(area, minHeight, maxHeight, centerX, centerZ, borderSize)?.let { return it }
+            if (area.width() > remaining / area.height() ||
+                area.width() * area.height() > remaining / area.length()) return "工程选区总量超过上限 $maxVolume。"
+            remaining -= area.width() * area.height() * area.length()
+        }
+        return null
+    }
+
     fun validate(r: BuildRegion, minHeight: Int, maxHeight: Int,
                  centerX: Double, centerZ: Double, borderSize: Double): String? {
         if (r.minX() < -29_999_984 || r.maxX() > 29_999_983 ||

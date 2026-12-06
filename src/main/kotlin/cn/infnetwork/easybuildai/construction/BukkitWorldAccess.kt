@@ -25,12 +25,13 @@ internal class BukkitWorldAccess(private val plugin: JavaPlugin, private val lim
         main()
         val world = requireNotNull(Bukkit.getWorld(session.world)) { "施工世界未加载" }
         val border = world.worldBorder
-        require(limits.validate(session.region, world.minHeight, world.maxHeight, border.center.x, border.center.z, border.size) == null) { "施工范围超出当前世界限制" }
+        val problem = limits.validateAreas(session.areas, world.minHeight, world.maxHeight, border.center.x, border.center.z, border.size)
+        require(problem == null) { requireNotNull(problem) }
     }
     private fun block(session: BuildSession, b: Voxel): org.bukkit.block.Block {
         main()
         val r = session.region
-        require(b.x >= 0 && b.y >= 0 && b.z >= 0 && b.x.toLong() < r.width() && b.y.toLong() < r.height() && b.z.toLong() < r.length()) { "方块超出施工范围" }
+        require(session.containsRelative(b.x, b.y, b.z)) { "方块超出施工范围" }
         val world = requireNotNull(Bukkit.getWorld(session.world)) { "施工世界未加载" }
         val x = r.minX() + b.x; val z = r.minZ() + b.z
         val next = Triple(world, x shr 4, z shr 4)

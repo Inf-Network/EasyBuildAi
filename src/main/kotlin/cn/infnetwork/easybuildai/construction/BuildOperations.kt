@@ -1,6 +1,11 @@
 package cn.infnetwork.easybuildai.construction
 
+import cn.infnetwork.easybuildai.api.BuildRegion
 import cn.infnetwork.easybuildai.session.BuildSession
+import cn.infnetwork.easybuildai.session.MAX_SESSION_AREAS
+import cn.infnetwork.easybuildai.session.envelope
+import cn.infnetwork.easybuildai.session.outside
+import cn.infnetwork.easybuildai.session.relativeTo
 import cn.infnetwork.easybuildai.session.SessionStore
 import com.google.gson.JsonObject
 import java.util.UUID
@@ -32,10 +37,13 @@ internal class BuildOperations(val store: SessionStore) {
     fun status(id: UUID): JsonObject = JsonObject().apply {
         val session = requireNotNull(store.find(id))
         add("session", BuildDatabase.json.toJsonTree(session))
-        add("relative_bounds", BuildDatabase.json.toJsonTree(mapOf(
-            "min" to listOf(0, 0, 0),
-            "max" to listOf(session.region.width() - 1, session.region.height() - 1, session.region.length() - 1),
-        )))
+        fun coordinates(r: BuildRegion) = mapOf(
+            "min" to listOf(r.minX(), r.minY(), r.minZ()),
+            "max" to listOf(r.maxX(), r.maxY(), r.maxZ()),
+        )
+        add("relative_bounds", BuildDatabase.json.toJsonTree(coordinates(session.areas.envelope().relativeTo(session.region))))
+        add("relative_regions", BuildDatabase.json.toJsonTree(session.areas.map { coordinates(it.relativeTo(session.region)) }))
+        add("world_origin", BuildDatabase.json.toJsonTree(listOf(session.region.minX(), session.region.minY(), session.region.minZ())))
         add("plans", BuildDatabase.json.toJsonTree(db.list("plan", Plan::class.java, id).map { plan ->
             JsonObject().apply { addProperty("id", plan.id.toString()); addProperty("blocks", plan.blocks.size) }
         }))
@@ -82,11 +90,31 @@ internal class BuildOperations(val store: SessionStore) {
         state
     }
 
+    fun prepareExpansion(session: BuildSession, candidates: List<BuildRegion>): List<BuildRegion> {
+        require(session.state == "ACTIVE" && !store.busy(session.id)) { "只能扩展没有施工或回溯任务的活动工程" }
+        val occupied = session.areas.toMutableList()
+        for (candidate in candidates) {
+            occupied += candidate.outside(occupied)
+            require(occupied.size <= MAX_SESSION_AREAS) { "工程最多可包含 $MAX_SESSION_AREAS 个独立区域" }
+        }
+        val additions = occupied.drop(session.areas.size)
+        require(additions.isNotEmpty()) { "所选区域已在工程范围内" }
+        require(!store.conflicts(session.world, additions, session.id)) { "扩展选区与其他活动施工会话重叠" }
+        return additions
+    }
+
+    fun expand(approved: BuildSession, additions: List<BuildRegion>): BuildSession = db.transaction {
+        val current = access(approved.player, approved.id)
+        require(current == approved) { "工程在扩展审批期间发生变化，请重试" }
+        val accepted = prepareExpansion(current, additions)
+        current.copy(extraRegions = current.extraRegions.orEmpty() + accepted, activity = System.currentTimeMillis()).also(store::save)
+    }
+
     fun reopen(approved: BuildSession): BuildSession = db.transaction {
         val current = access(approved.player, approved.id)
         require(current.state == "CLOSED" && !store.busy(current.id)) { "只能重新开启已结束且无任务的会话" }
         require(current == approved) { "会话在审批期间发生变化，请重试" }
-        require(!store.conflicts(current.world, current.region, current.id)) { "原选区与其他活动施工会话重叠" }
+        require(!store.conflicts(current.world, current.areas, current.id)) { "原选区与其他活动施工会话重叠" }
         current.copy(state = "ACTIVE", activity = System.currentTimeMillis()).also(store::save)
     }
 
@@ -105,7 +133,7 @@ internal class BuildOperations(val store: SessionStore) {
     fun restore(session: BuildSession, actor: UUID, commitId: UUID): JsonObject {
         require(session.state != "FINISHING") { "会话正在收尾" }
         require(!store.busy(session.id)) { "请先等待或结束当前任务" }
-        require(!store.conflicts(session.world, session.region, session.id)) { "回溯区域与其他活动会话重叠" }
+        require(!store.conflicts(session.world, session.areas, session.id)) { "回溯区域与其他活动会话重叠" }
         val projection = restoreProjection(session, commitId)
         require(projection.blocks.isNotEmpty()) { "没有可回溯的方块" }
         return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, null, "RESTORE", projection.blocks, projection.expected))
@@ -136,7 +164,7 @@ internal class BuildOperations(val store: SessionStore) {
     fun rollback(session: BuildSession, actor: UUID, taskId: UUID): JsonObject {
         require(session.state != "FINISHING") { "会话正在收尾" }
         require(!store.busy(session.id)) { "请先等待或结束当前任务" }
-        require(!store.conflicts(session.world, session.region, session.id)) { "回滚区域与其他活动会话重叠" }
+        require(!store.conflicts(session.world, session.areas, session.id)) { "回滚区域与其他活动会话重叠" }
         val source = requireNotNull(db.get("task", taskId, BuildTask::class.java)) { "任务不存在" }
         require(source.session == session.id) { "任务不属于该会话" }
         val changes = (source.journal + source.pending).associateBy { it.block.key() }

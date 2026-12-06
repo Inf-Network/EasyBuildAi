@@ -19,11 +19,11 @@ internal class PlanCompiler(private val maxBlocks: Int, private val maxChunks: I
             require(b.keySet() == setOf("x", "y", "z", "state")) { "不支持实体、方块实体或未知字段" }
             fun coordinate(key: String): Int {
                 val value = b.get(key)
-                require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber && value.asString.matches(Regex("0|[1-9][0-9]*"))) { "坐标必须是非负整数" }
+                require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber && value.asString.matches(Regex("0|-?[1-9][0-9]{0,9}"))) { "坐标必须是整数" }
                 return value.asString.toInt()
             }
             val x = coordinate("x"); val y = coordinate("y"); val z = coordinate("z")
-            require(x.toLong() < session.region.width() && y.toLong() < session.region.height() && z.toLong() < session.region.length()) { "计划超出会话范围" }
+            require(session.containsRelative(x, y, z)) { "计划超出会话范围" }
             val state = b.get("state").asString
             require(state.length <= 512 && state.startsWith("minecraft:")) { "仅支持原版方块状态" }
             val voxel = Voxel(x, y, z, cache.getOrPut(state) { canonical(state) })

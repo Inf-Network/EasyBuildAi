@@ -97,7 +97,7 @@ export async function useSession(server: string, session: string, resume = false
     return {
         work_ref,
         ...snapshot,
-        next: "Carry work_ref on all subsequent calls. Check existing plans and task progress before submitting or executing; never repeat existing work. " + worldReadGuidance,
+        next: "Carry work_ref on all subsequent calls. Query session for the current relative_regions before planning. Check existing plans and task progress before submitting or executing; never repeat existing work. " + worldReadGuidance,
     };
 }
 async function send(work: Work, request: string, raw: string) {
