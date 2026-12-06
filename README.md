@@ -127,7 +127,7 @@ P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP
 
 P3 起会话、任务与历史统一通过 Exposed 保存到数据库（默认 SQLite，可选 PostgreSQL）（DatabaseHelper + Exposed），启动时自动导入并保留
 旧 `sessions.properties`。重启后仍保留 UUID、玩家、服务器、世界、原始范围、名称和状态。
-`/ebai status` 打开建筑会话菜单，`/ebai status <uuid>` 可直接打开工程详情。工程页支持传送、改名、并入当前 WorldEdit 选区、结束或重新开启施工。可以保存版本，或进入版本历史预览和回溯。点击近期任务可查看进度、冲突和错误，符合条件时可回滚。菜单按工程状态和玩家权限显示操作。`/ebai sessions` 在聊天栏列出本人会话，UUID 支持 Tab 补全。
+`/ebai status` 打开建筑会话菜单，`/ebai status <uuid>` 可直接打开工程详情。工程页支持传送、改名、并入当前 WorldEdit 选区、结束或重新开启施工。可点「手动提交当前进度」，或进入「版本历史」预览和回溯。点击近期任务可查看进度、冲突和错误，符合条件时可回滚。菜单按工程状态和玩家权限显示操作。`/ebai sessions` 在聊天栏列出本人会话，UUID 支持 Tab 补全。
 默认无需外部数据库；使用 PostgreSQL 时配置数据库，见 [数据库说明](docs/database.zh-CN.md)。
 
 管理员可在测试服设置 `approval.test-provider` 为 `allow`、`deny`、`error` 或 `timeout`

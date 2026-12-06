@@ -90,7 +90,9 @@ internal class StatusMenu(
             }
             val idle = tasks.none { it.busy() }
             if (idle && tasks.none { it.pending.isNotEmpty() } && player.hasPermission("easybuildai.command.commit")) {
-                menu.item(13, Material.WRITTEN_BOOK, "保存版本") { runCommand(player, "commit $id") }
+                menu.item(13, Material.WRITTEN_BOOK, "手动提交当前进度", listOf("提交后可在版本历史中回溯")) {
+                    runCommand(player, "commit $id")
+                }
             }
             if (session.state == "ACTIVE" && player.hasPermission("easybuildai.command.expand")) {
                 menu.item(15, Material.WOODEN_AXE, "并入当前选区", listOf("使用当前 WorldEdit 选区提交扩区审批")) {
@@ -185,7 +187,7 @@ internal class StatusMenu(
         }) { menu, (commits, canRestore) ->
             val pages = maxOf(1, (commits.size + PAGE_SIZE - 1) / PAGE_SIZE)
             val page = requestedPage.coerceIn(0, pages - 1)
-            if (commits.isEmpty()) menu.item(22, Material.BOOK, "暂无保存的版本", listOf("可在工程状态页保存版本"))
+            if (commits.isEmpty()) menu.item(22, Material.BOOK, "暂无提交", listOf("可在工程状态页手动提交当前进度"))
             commits.drop(page * PAGE_SIZE).take(PAGE_SIZE).forEachIndexed { slot, (version, message) ->
                 val text = chatLines(message.ifBlank { "未填写说明" })
                 val lore = text.drop(1) + version.toString()
