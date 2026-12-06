@@ -97,7 +97,7 @@ async function createInstance(name) {
 }
 async function start(state, approval) {
     await writeFile(join(state.data, "config.yml"),
-        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  blocks-per-tick: 1\n`);
+        `public-base-url: ${state.url}\npairing-port: ${state.backend}\nserver-id: ${state.id}\napproval:\n  test-provider: ${approval}\nbuild:\n  blocks-per-tick: 1\nworld-read:\n  max-volume: 48\n  max-samples: 8\n  max-column-samples: 16\n  blocks-per-tick: 1\n`);
     state.logs = [];
     state.process = spawn(join(process.env.JAVA_HOME, "bin/java"), [
         "-Xms256M", "-Xmx768M", "-jar", spigot, "nogui",
@@ -237,14 +237,25 @@ try {
         { x: 0, y: 0, z: 0, state: "minecraft:gold_block" },
         { x: 0, y: null, z: 1, state: null },
     ]);
-    assert.match(await tool("read_blocks", bounds, true), /读取过于频繁/);
+    assert.match(await tool("read_blocks", bounds, true), /读取过于频繁.*\d+ms/);
     assert.match(await tool("read_blocks", { ...bounds, max_x: 8 }, true), /读取范围超出施工范围/);
     assert.match(await tool("read_blocks", { ...bounds, max_x: 7, max_z: 7 }, true), /读取范围过大/);
-    assert.match(await tool("read_blocks", { ...bounds, max_x: 1 }, true), /读取采样数量过大/);
+    assert.match(await tool("read_blocks", { ...bounds, max_x: 1 }, true), /读取采样数量过大.*需要 12，上限 8/);
     await delay(2000);
     const exact = await tool("read_blocks", { ...bounds, max_z: 0 });
     assert.deepEqual(exact.samples.map(({ y, state }) => [y, state]), [
         [0, "minecraft:gold_block"], [1, "minecraft:air"], [2, "minecraft:air"],
+    ]);
+    await delay(2000);
+    const columns = await tool("read_blocks", { ...bounds, max_x: 1, format: "columns" });
+    assert.equal(columns.format, "columns");
+    assert.equal(columns.min_y, 0);
+    assert.equal(columns.max_y, 2);
+    assert.deepEqual(columns.columns, [
+        { x: 0, z: 0, runs: [[1, "minecraft:gold_block"], [2, "minecraft:air"]] },
+        { x: 0, z: 1, runs: [[3, "minecraft:air"]] },
+        { x: 1, z: 0, runs: [[1, "minecraft:gold_block"], [2, "minecraft:air"]] },
+        { x: 1, z: 1, runs: [[3, "minecraft:air"]] },
     ]);
     const afterRead = await tool("status", { work_ref: refB });
     assert.equal(afterRead.session.activity, beforeRead.session.activity);

@@ -48,14 +48,20 @@ export function registerConstruction(mcp: McpServer) {
         description: "Recover an explicit original session and durable plans/tasks after reconnect. Does not execute or restart tasks. Carry the returned work_ref on subsequent calls.",
         inputSchema: z.object({ server: z.url().max(512), uuid: z.uuid() }),
     }, ({ server, uuid }) => wrap(() => useSession(server, uuid, true)));
-    for (const action of ["read_heightmap", "read_blocks"] as const) {
-        mcp.registerTool(action, {
-            description: action === "read_heightmap"
-                ? "Read terrain first: highest non-air block in each sampled column, within inclusive relative bounds. Null y means empty column. Live batched observation, not an atomic snapshot."
-                : "Read exact block states in a small relative subregion (split by chunks as needed). Inclusive bounds, step controls density. Live batched observation; no world writes.",
-            inputSchema: z.object({ work_ref: z.uuid(), min_x: z.int().nonnegative(), min_y: z.int().nonnegative(), min_z: z.int().nonnegative(), max_x: z.int().nonnegative(), max_y: z.int().nonnegative(), max_z: z.int().nonnegative(), step: z.int().positive() }),
-        }, ({ work_ref, ...bounds }) => wrap(() => operation(work_ref, { action, ...bounds })));
-    }
+    const readBounds = z.object({
+        work_ref: z.uuid(),
+        min_x: z.int().nonnegative(), min_y: z.int().nonnegative(), min_z: z.int().nonnegative(),
+        max_x: z.int().nonnegative(), max_y: z.int().nonnegative(), max_z: z.int().nonnegative(),
+        step: z.int().positive(),
+    });
+    mcp.registerTool("read_heightmap", {
+        description: "First choice for terrain, slopes, foundations and approaches. Read the highest non-air block in each sampled column of an inclusive relative box. Null y means an empty column. Use step 1 for exact column positions. Use read_blocks only when more vertical detail or existing structure states are needed.",
+        inputSchema: readBounds,
+    }, ({ work_ref, ...bounds }) => wrap(() => operation(work_ref, { action: "read_heightmap", ...bounds })));
+    mcp.registerTool("read_blocks", {
+        description: "Read exact states in an inclusive relative box. For an existing structure or several layers, explicitly use format=columns to cover a larger box in one call. Columns contain x, z and runs of [count, state], starting at min_y and advancing by step per block. Omit format for individual samples. Tighten Y bounds to the layers you need. Never repeat a rejected size unchanged. On a rate error, wait for the reported time before retrying.",
+        inputSchema: readBounds.extend({ format: z.enum(["samples", "columns"]).optional() }),
+    }, ({ work_ref, ...bounds }) => wrap(() => operation(work_ref, { action: "read_blocks", ...bounds })));
     mcp.registerTool(
         "plan",
         {

@@ -139,8 +139,10 @@ internal class BuildRuntime(
         val input = BuildDatabase.json.fromJson(raw, JsonObject::class.java)
         val action = input.get("action")?.asString ?: error("缺少 action")
         require(action in setOf("session", "status", "plan", "execute", "commit", "history", "restore", "rollback", "list_sessions", "resume_session", "set_requirement", "read_heightmap", "read_blocks")) { "未知操作" }
+        val readFields = setOf("action", "min_x", "min_y", "min_z", "max_x", "max_y", "max_z", "step")
         val fields = when (action) {
-            "read_heightmap", "read_blocks" -> setOf("action", "min_x", "min_y", "min_z", "max_x", "max_y", "max_z", "step")
+            "read_heightmap" -> readFields
+            "read_blocks" -> readFields + "format"
             "set_requirement" -> setOf("action", "requirement")
             "plan" -> setOf("action", "plan")
             "execute" -> setOf("action", "plan_id")
@@ -204,17 +206,24 @@ internal class BuildRuntime(
         permission(actor, "read_blocks", session)
         require(session.state == "ACTIVE") { "会话已结束" }
         val region = ReadRegion.parse(input)
+        val format = ReadFormat.parse(overview, input)
+        val maxSamples = if (format == ReadFormat.COLUMNS) plugin.config.getInt("world-read.max-column-samples", 16384)
+            else plugin.config.getInt("world-read.max-samples", 4096)
         region.validate(session.region.width(), session.region.height(), session.region.length(),
             plugin.config.getLong("world-read.max-volume", 65536).coerceIn(1, 1000000),
-            plugin.config.getInt("world-read.max-samples", 4096).coerceIn(1, 32768),
+            maxSamples.coerceIn(1, 32768),
             plugin.config.getInt("world-read.min-step", 1).coerceAtLeast(1), overview)
         require(reading == null) { "已有读取正在执行，请稍后重试" }
         val now = System.nanoTime()
-        require(nextRead[actor]?.let { now - it >= 0 } != false) { "读取过于频繁，请稍后重试" }
+        val remaining = nextRead[actor]?.let { it - now } ?: 0
+        require(remaining <= 0) {
+            val waitMillis = TimeUnit.NANOSECONDS.toMillis(remaining) + 1
+            "读取过于频繁，请等待至少 ${waitMillis}ms 后再重试"
+        }
         nextRead.entries.removeIf { now - it.value >= 0 }
         nextRead[actor] = now + TimeUnit.MILLISECONDS.toNanos(plugin.config.getLong("world-read.interval-millis", 2000).coerceIn(1, 60000))
         val result = CompletableFuture<JsonObject>()
-        val scan = WorldReadScan(region, overview)
+        val scan = WorldReadScan(region, format)
         val perTick = plugin.config.getInt("world-read.blocks-per-tick", 256).coerceIn(1, 4096)
         val budget = plugin.config.getLong("world-read.tick-budget-millis", 2).coerceIn(1, 10) * 1000000
         val maxBytes = plugin.config.getInt("world-read.max-response-bytes", 1048576).coerceIn(1024, 3000000)

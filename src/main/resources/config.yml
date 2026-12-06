@@ -31,6 +31,7 @@ session-history:
 world-read:
   max-volume: 65536
   max-samples: 4096
+  max-column-samples: 16384 # read_blocks 使用 columns 时的方块采样上限。
   min-step: 1
   max-response-bytes: 1048576
   interval-millis: 2000

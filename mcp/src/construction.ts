@@ -93,7 +93,7 @@ export async function useSession(server: string, session: string, resume = false
     return {
         work_ref,
         ...snapshot,
-        next: "Carry work_ref on all subsequent calls. Check existing plans and task progress before submitting or executing; never repeat existing work.",
+        next: "Carry work_ref on all subsequent calls. Check existing plans and task progress before submitting or executing; never repeat existing work. If you need terrain heights, use read_heightmap. If you need exact states across several layers or an existing building, use read_blocks with format=columns.",
     };
 }
 async function send(work: Work, request: string, raw: string) {
