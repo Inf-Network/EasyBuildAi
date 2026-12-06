@@ -209,7 +209,7 @@ internal class BuildRuntime(
         val budget = plugin.config.getLong("world-read.tick-budget-millis", 2).coerceIn(1, 10) * 1000000
         val maxBytes = plugin.config.getInt("world-read.max-response-bytes", 1048576).coerceIn(1024, 3000000)
         val deadline = now + TimeUnit.SECONDS.toNanos(20)
-        var currentSession = CompletableFuture.completedFuture<BuildSession?>(session)
+        var currentSession = onIo { store.find(session.id) }
         object : org.bukkit.scheduler.BukkitRunnable() {
             override fun run() {
                 try {
@@ -271,10 +271,24 @@ internal class BuildRuntime(
         }
     }
 
-    fun delete(id: UUID, actor: UUID): CompletableFuture<Unit> = CompletableFuture.supplyAsync({
-        store.db.transaction { operations.delete(id, "admin:$actor") }
-        plugin.logger.info("管理员 $actor 删除建筑会话 $id")
-    }, io)
+    fun moveToTrash(actor: UUID, id: UUID) = sessionDeletion(actor, "easybuildai.command.delete") {
+        operations.moveToTrash(actor, id)
+    }
+
+    fun undelete(actor: UUID, id: UUID) = sessionDeletion(actor, "easybuildai.command.undelete") {
+        operations.undelete(actor, id)
+    }
+
+    fun purge(actor: UUID, id: UUID) = sessionDeletion(actor, "easybuildai.admin.session.delete") {
+        operations.purge(id, "admin:$actor")
+        plugin.logger.info("管理员 $actor 永久删除建筑会话 $id")
+    }
+
+    private fun sessionDeletion(actor: UUID, permission: String, action: () -> Unit): CompletableFuture<Unit> =
+        onMain {
+            val player = requireNotNull(Bukkit.getPlayer(actor)) { "玩家需要在线" }
+            require(player.hasPermission(permission)) { "缺少操作权限" }
+        }.thenCompose { onIo(action) }
     override fun close() {
         closed = true
         reading?.completeExceptionally(IllegalStateException("插件正在关闭"))

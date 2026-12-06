@@ -53,6 +53,12 @@ permissions:
   easybuildai.history.bypass:
     description: 放行回溯和回滚的会话所有权检查，仍需操作权限和区域审批
     default: op
+  easybuildai.command.delete:
+    description: 将自己的工程移到回收站
+    default: true
+  easybuildai.command.undelete:
+    description: 查看回收站并恢复自己的工程
+    default: true
   easybuildai.admin.session.delete:
-    description: 确认后删除会话及关联历史，不修改世界
+    description: 确认后永久删除会话及关联历史，不修改世界
     default: op

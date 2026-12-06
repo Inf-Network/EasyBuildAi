@@ -46,7 +46,10 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | `/easybuildai history <uuid>` | 查看提交历史 | `easybuildai.command.status` | 所有人 |
 | `/easybuildai restore <uuid> <提交ID>` | 回溯到建筑提交 | `easybuildai.command.restore` | 所有人 |
 | `/easybuildai rollback <uuid> <任务ID>` | 按施工日志回滚 | `easybuildai.command.restore` | 所有人 |
-| `/easybuildai admin session delete <uuid>` | 确认后删除会话及历史 | `easybuildai.admin.session.delete` | OP |
+| `/easybuildai delete <uuid>` | 将自己的工程移到回收站 | `easybuildai.command.delete` | 所有人 |
+| `/easybuildai trash [页码]` | 查看自己的工程回收站 | `easybuildai.command.undelete` | 所有人 |
+| `/easybuildai undelete <uuid>` | 从回收站恢复为已结束工程 | `easybuildai.command.undelete` | 所有人 |
+| `/easybuildai admin session delete <uuid>` | 确认后永久删除会话及历史 | `easybuildai.admin.session.delete` | OP |
 
 别名为 `/ebai`，根命令帮助、参数解析和 Tab 补全交由 CommandSystem 处理。
 

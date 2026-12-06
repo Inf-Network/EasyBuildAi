@@ -213,6 +213,48 @@ class BuildFlowTest {
             }
         }
     }
+    @Test fun `trash is private durable and expired trash is purged with its history`() {
+        val id: UUID
+        val request = UUID.randomUUID()
+        var commit = ""
+        store().use { s ->
+            val session = session(s)
+            id = session.id
+            val ops = BuildOperations(s)
+            val planned = plan(s, session, Voxel(0, 0, 0, "minecraft:stone"))
+            ops.execute(session, actor, planned.id)
+            assertFailsWith<IllegalArgumentException> { ops.moveToTrash(actor, id) }
+            engine(s, FakeWorld()).use { drain(it, s) }
+            commit = ops.retry(actor, id, "commit", request, "same") {
+                ops.commit(session, actor, "saved")
+            }.toString()
+            assertFailsWith<IllegalArgumentException> { ops.moveToTrash(UUID.randomUUID(), id) }
+            ops.moveToTrash(actor, id)
+            assertNull(s.find(id))
+            assertTrue(s.all().isEmpty())
+            val occupant = assertNotNull(s.create(actor, session.server, session.world, session.region))
+            ops.finish(actor, occupant.id)
+        }
+        store().use { s ->
+            val ops = BuildOperations(s)
+            assertEquals("DELETED", s.findIncludingDeleted(id)?.state)
+            assertFailsWith<IllegalArgumentException> { ops.retry(actor, id, "commit", request, "same") { error("hidden") } }
+            assertFailsWith<IllegalArgumentException> { ops.undelete(UUID.randomUUID(), id) }
+            ops.undelete(actor, id)
+            assertEquals("CLOSED", s.find(id)?.state)
+            assertEquals(1, ops.tasks(id).size)
+            assertEquals(1, ops.history(id).size)
+            assertEquals(commit, ops.retry(actor, id, "commit", request, "same") { error("duplicate") }.toString())
+            ops.moveToTrash(actor, id)
+            assertTrue(ops.clean(0, Long.MAX_VALUE).isEmpty())
+            assertContains(ops.clean(1, System.currentTimeMillis() + 172800000), id)
+            assertNull(s.findIncludingDeleted(id))
+            assertTrue(ops.history(id).isEmpty())
+            assertTrue(ops.tasks(id).isEmpty())
+            assertFailsWith<IllegalArgumentException> { ops.undelete(actor, id) }
+        }
+    }
+
     @Test fun `cleanup disabled by zero and removes session and all data atomically when expired`() {
         store().use { s ->
             val session = session(s); val ops = BuildOperations(s)

@@ -49,6 +49,7 @@ internal class BuildOperations(val store: SessionStore) {
         }))
     }
     fun retry(actor: UUID, session: UUID, action: String, request: UUID, digest: String, operation: () -> JsonObject): JsonObject = db.transaction {
+        requireNotNull(store.find(session)) { "会话不存在" }
         val key = "$actor:$session:$action:$request"
         val previous = db.getText("receipt", key)?.let { BuildDatabase.json.fromJson(it, Receipt::class.java) }
         if (previous != null) {
@@ -144,15 +145,28 @@ internal class BuildOperations(val store: SessionStore) {
         return enqueue(BuildTask(UUID.randomUUID(), session.id, actor, null, "ROLLBACK",
             changes.values.map { it.block.copy(state = it.before) }, changes.mapValues { it.value.after }, source = source.id))
     }
-    fun delete(id: UUID, source: String) {
-        require(!store.busy(id)) { "会话仍有任务，请等待任务结束后再删除" }
+    fun moveToTrash(actor: UUID, id: UUID) = db.transaction {
+        val session = access(actor, id)
+        require(session.state != "FINISHING" && !store.busy(id)) { "会话仍有任务，请等待任务结束后再删除" }
+        store.save(session.copy(state = "DELETED", activity = System.currentTimeMillis()))
+    }
+
+    fun undelete(actor: UUID, id: UUID) = db.transaction {
+        val session = store.findIncludingDeleted(id)
+        require(session != null && session.state == "DELETED" && session.player == actor) { "回收站内找不到自己的工程" }
+        store.save(session.copy(state = "CLOSED", activity = System.currentTimeMillis()))
+    }
+
+    fun purge(id: UUID, source: String) = db.transaction {
+        requireNotNull(store.findIncludingDeleted(id)) { "会话不存在" }
+        require(!store.busy(id)) { "会话仍有任务，请等待任务结束后再永久删除" }
         db.deleteSession(id, source)
     }
     fun clean(retentionDays: Long, now: Long = System.currentTimeMillis()): List<UUID> = db.transaction {
         if (retentionDays <= 0) return@transaction emptyList()
         require(retentionDays <= 365000) { "保留天数过大" }
-        val expired = store.all().filter { now - it.activity > retentionDays * 86400000L && !store.busy(it.id) }
-        expired.forEach { delete(it.id, "retention") }
+        val expired = store.allIncludingDeleted().filter { now - it.activity > retentionDays * 86400000L && !store.busy(it.id) }
+        expired.forEach { purge(it.id, "retention") }
         expired.map { it.id }
     }
     private fun enqueue(task: BuildTask): JsonObject {
