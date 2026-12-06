@@ -23,7 +23,7 @@ internal data class BuildSession(
         "请用已注册的 EasyBuildAi Builder MCP 工具在 $publicUrl 的施工会话 $id 中建造。" +
             "本次选区使用相对坐标，施工范围从 (0, 0, 0) 到 " +
             "(${region.width() - 1}, ${region.height() - 1}, ${region.length() - 1})，包含两个端点。" +
-            "需要地形高度时先用 read_heightmap；需要逐层检查已有建筑时，用 read_blocks 的 columns 格式。请在这个范围内生成施工计划，提交后开始分批施工，告诉我进度。" +
+            "请在这个范围内生成施工计划，提交后开始分批施工，告诉我进度。" +
             "施工完成后请告知我。我的建造需求是："
 }
 

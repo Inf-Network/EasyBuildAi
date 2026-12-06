@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { binding, digest, identity } from "./identity.js";
 
+export const worldReadGuidance =
+    'For terrain height, slopes, and foundations, call read_heightmap first. ' +
+    'When exact states across layers of an existing structure are needed, call read_blocks with format: "columns".';
+
 const root = join(homedir(), ".easybuildai", "construction");
 export type Work = {
     server: string;
@@ -93,7 +97,7 @@ export async function useSession(server: string, session: string, resume = false
     return {
         work_ref,
         ...snapshot,
-        next: "Carry work_ref on all subsequent calls. Check existing plans and task progress before submitting or executing; never repeat existing work. If you need terrain heights, use read_heightmap. If you need exact states across several layers or an existing building, use read_blocks with format=columns.",
+        next: "Carry work_ref on all subsequent calls. Check existing plans and task progress before submitting or executing; never repeat existing work. " + worldReadGuidance,
     };
 }
 async function send(work: Work, request: string, raw: string) {

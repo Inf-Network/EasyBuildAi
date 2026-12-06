@@ -37,6 +37,8 @@ class SessionStoreTest {
         assertTrue(prompt.contains(session.id.toString()))
         assertTrue(prompt.contains("施工完成后请告知我。"))
         assertTrue(prompt.contains("(0, 0, 0) 到 (31, 15, 23)，包含两个端点"))
+        assertFalse(prompt.contains("read_heightmap"))
+        assertFalse(prompt.contains("read_blocks"))
     }
 
     @Test fun `interim trash records load as closed without changing history or holding the region`() {

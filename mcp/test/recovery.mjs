@@ -36,6 +36,10 @@ test('recovery keeps independent targets across process restart and never writes
             const list=await listSessions(${JSON.stringify(address)});
             console.log(JSON.stringify({a,b,list}));`);
         assert.notEqual(result.a.work_ref,result.b.work_ref);
+        for (const session of [result.a, result.b]) {
+            assert.match(session.next, /call read_heightmap first/);
+            assert.match(session.next, /read_blocks with format: "columns"/);
+        }
         assert.equal(result.list.sessions.length,2);
         const recovered = await run(`${imports} console.log(JSON.stringify(await operation(${JSON.stringify(result.a.work_ref)},{action:'status'})));`);
         assert.equal(recovered.session.id,first);
