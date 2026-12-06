@@ -2,6 +2,7 @@ package cn.infnetwork.easybuildai.session
 
 import cn.infnetwork.easybuildai.api.BuildRegion
 import java.util.Locale
+import kotlin.math.abs
 
 internal const val MAX_SESSION_AREAS = 32
 
@@ -74,5 +75,11 @@ internal enum class ExpansionDirection {
 
     companion object {
         fun parse(value: String): ExpansionDirection? = entries.firstOrNull { it.name == value.uppercase(Locale.ROOT) }
+
+        fun fromView(x: Double, y: Double, z: Double): ExpansionDirection = when {
+            abs(y) >= abs(x) && abs(y) >= abs(z) -> if (y > 0) UP else DOWN
+            abs(x) >= abs(z) -> if (x > 0) EAST else WEST
+            else -> if (z > 0) SOUTH else NORTH
+        }
     }
 }

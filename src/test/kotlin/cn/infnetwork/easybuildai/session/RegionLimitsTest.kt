@@ -2,6 +2,7 @@ package cn.infnetwork.easybuildai.session
 
 import cn.infnetwork.easybuildai.api.BuildRegion
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertFailsWith
@@ -32,6 +33,15 @@ class RegionLimitsTest {
         assertNull(validate(RegionLimits(10, 10)))
         assertNotNull(validate(RegionLimits(10, 9)))
         assertNotNull(validate(RegionLimits(9, 10)))
+    }
+
+    @Test fun `look direction selects the strongest axis including vertical`() {
+        assertEquals(ExpansionDirection.EAST, ExpansionDirection.fromView(0.8, 0.1, -0.6))
+        assertEquals(ExpansionDirection.WEST, ExpansionDirection.fromView(-0.8, 0.1, -0.6))
+        assertEquals(ExpansionDirection.SOUTH, ExpansionDirection.fromView(0.3, 0.2, 0.9))
+        assertEquals(ExpansionDirection.NORTH, ExpansionDirection.fromView(0.3, 0.2, -0.9))
+        assertEquals(ExpansionDirection.UP, ExpansionDirection.fromView(0.4, 0.8, 0.4))
+        assertEquals(ExpansionDirection.DOWN, ExpansionDirection.fromView(0.4, -0.8, 0.4))
     }
 
     @Test fun `extreme coordinates cannot wrap size arithmetic`() {

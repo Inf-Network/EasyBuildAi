@@ -377,6 +377,12 @@ try {
     await delay(2000);
     const westRead = await tool("read_blocks", { ...acrossBounds, max_x: 0 });
     assert.deepEqual(westRead.samples.map(sample => [sample.x, sample.state]), [[-1, "minecraft:emerald_block"], [0, "minecraft:dirt"]]);
+    await two.bot.look(0, Math.PI / 2);
+    await two.bot.waitForTicks(2);
+    await message(two, /(施工范围已扩展，原点不变)/, () => two.bot.chat("/ebai expand " + acrossChunks + " 2"));
+    const lookedUp = await tool("session", { work_ref: acrossWork.work_ref });
+    assert.deepEqual(lookedUp.world_origin, [15, 80, 0]);
+    assert.deepEqual(lookedUp.relative_bounds, { min: [-1, 0, 0], max: [5, 4, 0] });
     console.log("P5 PASS: two Spigot servers, independent approval and worlds, response loss, restart, retry, changed payload, revocation, in-game finish/reopen, admin purge, async snapshots across two chunks, and fixed-origin expansion.");
 } finally {
     await stop(mcp);

@@ -95,13 +95,17 @@ internal class SessionCommands(
         }
     }
 
-    @CommandHandler(path = "/easybuildai expand <uuid> <directionAndBlocks>", description = "按方向扩展，例：west 5", permission = "easybuildai.command.expand", allowConsole = false)
+    @CommandHandler(path = "/easybuildai expand <uuid> <directionAndBlocks>", description = "按指定方向或当前视角扩展，例：west 5 或 5", permission = "easybuildai.command.expand", allowConsole = false)
     fun expandDirection(player: Player, uuid: SessionRef, directionAndBlocks: FreeText) {
         val parts = directionAndBlocks.value.trim().split(Regex("\\s+"))
-        val direction = ExpansionDirection.parse(parts.first())
-        val blocks = parts.getOrNull(1)?.toIntOrNull()
-        if (parts.size != 2 || direction == null || blocks == null || blocks <= 0) {
-            return error(player, "用法：/ebai expand <UUID> <north|south|east|west|up|down> <格数>")
+        val blocks = parts.last().toIntOrNull()
+        val direction = when (parts.size) {
+            1 -> player.location.direction.let { ExpansionDirection.fromView(it.x, it.y, it.z) }
+            2 -> ExpansionDirection.parse(parts.first())
+            else -> null
+        }
+        if (direction == null || blocks == null || blocks <= 0) {
+            return error(player, "用法：/ebai expand <UUID> [north|south|east|west|up|down] <格数>")
         }
         expand(player, uuid) { session -> direction.slabs(session.areas, blocks) }
     }

@@ -41,6 +41,7 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | `/easybuildai name <uuid> <名称>` | 设置或修改名称，支持空格 | `easybuildai.command.name` | 所有人 |
 | `/easybuildai tp <uuid>` | 安全传送到自己的建筑 | `easybuildai.command.teleport` | 所有人 |
 | `/easybuildai expand <uuid>` | 将当前 WorldEdit 选区并入工程 | `easybuildai.command.expand` | 所有人 |
+| `/easybuildai expand <uuid> <格数>` | 沿玩家当前视角方向扩展 | `easybuildai.command.expand` | 所有人 |
 | `/easybuildai expand <uuid> <方向> <格数>` | 向指定方向扩展工程 | `easybuildai.command.expand` | 所有人 |
 | `/easybuildai finish <uuid>` | 软删除自己的工程，释放选区并保留历史 | `easybuildai.command.finish` | 所有人 |
 | `/easybuildai reopen <uuid>` | 重新审批原选区并开启原工程 | `easybuildai.command.reopen` | 所有人 |

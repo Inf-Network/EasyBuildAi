@@ -14,6 +14,7 @@
 | `/ebai name <uuid> <名称>` | 起名或改名，可包含空格，1–48 字符；名称随会话持久化 | `easybuildai.command.name`（所有人） |
 | `/ebai tp <uuid>` | 传送到自己的建筑附近；无安全落点或世界未加载时拒绝，不修改世界 | `easybuildai.command.teleport`（所有人） |
 | `/ebai expand <uuid>` | 将当前 WorldEdit 长方体选区并入自己的活动工程 | `easybuildai.command.expand`（所有人） |
+| `/ebai expand <uuid> <格数>` | 沿玩家当前视角方向扩展 | `easybuildai.command.expand`（所有人） |
 | `/ebai expand <uuid> <方向> <格数>` | 从工程在该方向的最外侧继续扩展 | `easybuildai.command.expand`（所有人） |
 | `/ebai finish <uuid>` | 软删除自己的工程，释放选区并保留历史 | `easybuildai.command.finish`（所有人） |
 | `/ebai reopen <uuid>` | 重新审批原选区并开启原工程 | `easybuildai.command.reopen`（所有人） |
@@ -37,7 +38,7 @@ UUID 参数支持 CommandSystem 的 Tab 补全；会话补全按可访问性过�
 
 ## 扩展施工范围
 
-圈出同一世界的新长方体后执行 `/ebai expand <uuid>`。原区域和新增区域都可施工，两者之间的空隙仍在工程外。也可直接运行 `/ebai expand <uuid> west 5`，将工程西侧最外层面向西延伸 5 格。支持 `east`（+X）、`west`（−X）、`up`（+Y）、`down`（−Y）、`south`（+Z）、`north`（−Z）。
+圈出同一世界的新长方体后执行 `/ebai expand <uuid>`。原区域和新增区域都可施工，两者之间的空隙仍在工程外。也可直接运行 `/ebai expand <uuid> west 5`，将工程西侧最外层面向西延伸 5 格。支持 `east`（+X）、`west`（−X）、`up`（+Y）、`down`（−Y）、`south`（+Z）、`north`（−Z）。也可以看向目标方向后执行 `/ebai expand <uuid> 5`，插件会从当前视线中选择最接近的轴向。抬头或低头足够多时可向上或向下扩展。
 
 首次选区的最小角永久对应 `(0, 0, 0)`。向西、下、北扩展后可能出现负坐标。原方案、任务和回溯记录的坐标不变。扩展要求工程处于活动状态且没有施工或回溯任务。新增范围要通过开工审批、世界边界和重叠检查。现有 `session.max-axis` 限制整个工程的最大跨度，`session.max-volume` 只计算获批区域内的方块，重叠部分计一次。每个工程最多包含 32 个范围片段。
 
