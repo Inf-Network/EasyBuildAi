@@ -8,7 +8,7 @@ import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import java.util.concurrent.CompletableFuture
 
-private const val MCP_INSTALL_COMMAND = "npx --yes @infnetwork/easybuildai-mcp@1.1.0"
+private const val MCP_INSTALL_COMMAND = "npx --yes @infnetwork/easybuildai-mcp@1.1.1"
 private const val MCP_INSTALL_PROMPT = "请帮我在当前 AI 客户端配置 npm 包 @infnetwork/easybuildai-mcp。" +
     "使用本地 stdio MCP，启动命令为 $MCP_INSTALL_COMMAND，需要 Node.js 24 或更高版本。"
 private const val PAIR_PERMISSION = "easybuildai.command.pair"

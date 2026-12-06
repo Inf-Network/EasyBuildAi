@@ -45,7 +45,7 @@ try:
     shutil.copytree(args.libraries, root / 'libraries', copy_function=link_or_copy)
     shutil.copytree(args.cache, root / 'cache', copy_function=link_or_copy)
     plugins = root / 'plugins'; plugins.mkdir()
-    plugin = repo / 'build/libs/EasyBuildAi-1.1.0.jar'
+    plugin = repo / 'build/libs/EasyBuildAi-1.1.1.jar'
     shutil.copy2(plugin, plugins / plugin.name)
     shutil.copy2(args.worldedit, plugins / 'worldedit.jar')
     config = plugins / 'EasyBuildAi'; config.mkdir()
