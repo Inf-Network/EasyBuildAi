@@ -38,6 +38,18 @@ npx --yes @infnetwork/easybuildai-mcp
 
 绑定会话后，可先用 `read_heightmap` 查看表层高度和方块，再用 `read_blocks` 查看小片区域里的完整方块状态。两者都需要 `work_ref`、包含两端的相对坐标和正整数步长 `step`。详见 [读取施工区域](https://github.com/Inf-Network/EasyBuildAi/blob/main/docs/construction.zh-CN.md#读取施工区域)。
 
+## AI 扩展施工范围
+
+玩家先在游戏内执行 `/ebai ai-expand` 开启持久授权，再执行一次关闭，用 `/ebai ai-expand status` 查询。
+授权默认关闭，按玩家保存在本服数据库，对本人所有工程生效，退出和服务器重启后保留。
+`status` 和 `use_session` 返回的 `ai_expansion_enabled` 表示授权开关。
+
+AI 调用 `expand({work_ref, direction: "west", blocks: 5})` 可从工程最西侧向西扩展 5 格。
+方向支持 `east/west/up/down/south/north`，格数为 1–60,000,000 的整数。
+实际扩区受服务器范围限制、世界边界、区域冲突和第三方审批约束，还需要玩家在线、已配对且拥有扩区权限，
+工程处于活动状态并且无施工或回溯任务。成功后返回新范围，原点固定。审批期间切换授权会使该审批失效。
+响应丢失时用 `retry_request` 和原 `request_id` 重试。
+
 ## 恢复会话
 
 断线后在游戏内执行 `/ebai resume [UUID]`，将恢复提示词交给 AI。AI 使用 `use_session` 并传入 `mode: "resume"` 取得原会话的计划、任务进度和工作引用（`work_ref`）。恢复只读取进度。忘记会话 UUID 时可用 `list_sessions` 查找，有多个候选时由玩家选择。

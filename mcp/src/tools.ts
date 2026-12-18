@@ -84,6 +84,14 @@ export function registerConstruction(mcp: McpServer) {
         description: "Persist the player's explicitly supplied original building request, or an explicit change, for recovery. Never infer missing chat text.",
         inputSchema: z.object({ work_ref: z.uuid(), requirement: z.string().max(16000) }),
     }, ({ work_ref, requirement }) => wrap(() => operation(work_ref, { action: "set_requirement", requirement })));
+    mcp.registerTool("expand", {
+        description: "Expand an active construction session from its outermost face in a world-axis direction. Requires the player to enable /ebai ai-expand in game first. Check ai_expansion_enabled in status. Range limits, region conflicts and server approvals apply, and no construction or restoration tasks may be pending. Returns updated approved regions with the same fixed origin. After a lost response use retry_request with the original request_id.",
+        inputSchema: z.object({
+            work_ref: z.uuid(),
+            direction: z.enum(["east", "west", "up", "down", "south", "north"]),
+            blocks: z.int().min(1).max(60_000_000),
+        }),
+    }, ({ work_ref, direction, blocks }) => wrap(() => operation(work_ref, { action: "expand", direction, blocks })));
     mcp.registerTool("list_sessions", {
         description: "List accessible active sessions on an explicit server. Ask the player to choose when multiple candidates exist; never select the most recent.",
         inputSchema: z.object({ server: z.url().max(512) }),
@@ -144,7 +152,7 @@ export function registerConstruction(mcp: McpServer) {
                     action === "commit"
                         ? "Save checkpoint when no construction or restoration tasks are pending; returns commit_id."
                         : action === "status"
-                            ? "Read current approved relative_regions and durable task progress and conflicts for work_ref. Check before planning or after expansion. The world_origin is fixed; relative_bounds is only the outer box and gaps are not approved."
+                            ? "Read current approved relative_regions, ai_expansion_enabled and durable task progress and conflicts for work_ref. Check before planning or after expansion. The world_origin is fixed; relative_bounds is only the outer box and gaps are not approved."
                             : "Read saved checkpoints for work_ref.",
                 inputSchema: z.object({
                     work_ref: z.uuid(),
