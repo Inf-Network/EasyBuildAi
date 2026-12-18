@@ -32,6 +32,7 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | --- | --- | --- | --- |
 | `/easybuildai version` | 查看插件版本，支持控制台 | `easybuildai.command.version` | 所有人 |
 | `/easybuildai selection` | 查看自己的 WorldEdit 选区，仅限游戏内 | `easybuildai.command.selection` | 所有人 |
+| `/easybuildai select <半径> [full \| <向下格数> <向上格数>]` | 以自身为中心创建 WorldEdit 长方体选区，仅限游戏内 | `easybuildai.command.select` | 所有人 |
 | `/easybuildai start` | 审批当前长方体选区并创建施工会话 | `easybuildai.command.start` | 所有人 |
 | `/easybuildai resume [uuid]` | 复制原会话恢复提示词；多个会话先选择 | `easybuildai.command.status` | 所有人 |
 | `/easybuildai status` | 打开自己的建筑会话菜单 | `easybuildai.command.sessions` | 所有人 |
@@ -63,6 +64,16 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 用 `//wand` 或 `//pos1` 与 `//pos2` 建立选区，然后执行 `/ebai selection`。命令显示选区所在世界、
 包围盒坐标和尺寸，以及 WorldEdit 报告的选区体积。对于非长方体选区，包围盒仍是外围长方体。
 命令读取的是你在 WorldEdit 中保存的选区，切换世界后也会显示选区原本所在的世界。
+
+也可以用 `/ebai select 20`，以玩家脚部所在方块为中心，六个方向各扩展 20 格，得到
+`41 × 41 × 41` 的长方体。`/ebai select 20 5 40` 表示水平四周各 20 格、向下 5 格、向上 40 格，
+尺寸为 `41 × 46 × 41`。`/ebai select 20 full` 表示水平四周各 20 格、高度覆盖当前世界底部到顶部。
+所有格数均为非负整数，包含中心方块和两端坐标，高度自动裁剪到世界有效范围。
+命令会替换自己已有的 WorldEdit 选区并同步 WorldEdit CUI，可继续用木斧或 WorldEdit 命令调整。
+成功后显示坐标、尺寸和体积，符合开工范围限制且有开工权限时提供「开工」按钮，点击执行 `/ebai start`。
+超过开工范围限制时仍会创建选区并提示原因。主世界完整高度为 384 格，使用全高度选区开工时，
+管理员需相应调整 `session.max-axis`（默认 256），并检查 `session.max-volume`（默认 1,000,000，含空气）。
+快捷选区使用 `easybuildai.command.select` 权限（默认所有人）；开工仍需完成配对并通过范围检查与审批。
 
 WorldEdit API 是可选依赖，由 WorldEdit 或兼容分支提供。服务端未启用兼容插件时，选区命令会提示原因，版本命令仍可使用。
 
