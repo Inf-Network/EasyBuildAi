@@ -47,6 +47,9 @@ permissions:
   easybuildai.command.expand:
     description: 扩展自己的施工工程
     default: true
+  easybuildai.command.ai-expand:
+    description: 切换或查看永久保存的本人 AI 扩区授权
+    default: true
   easybuildai.command.finish:
     description: 结束自己的施工会话并保留历史
     default: true

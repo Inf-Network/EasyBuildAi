@@ -10,6 +10,7 @@ import cn.infnetwork.easybuildai.session.BuildApprovals
 import cn.infnetwork.easybuildai.session.BuildSession
 import cn.infnetwork.easybuildai.session.RegionLimits
 import cn.infnetwork.easybuildai.session.SessionStore
+import cn.infnetwork.easybuildai.session.ExpansionDirection
 import cn.infnetwork.easybuildai.session.coveredBy
 import cn.infnetwork.easybuildai.session.envelope
 import cn.infnetwork.easybuildai.session.relativeTo
@@ -167,7 +168,7 @@ internal class BuildRuntime(
         val credential = expectedBinding ?: requireNotNull(pairing?.binding(actor)) { "配对已撤销" }
         val input = BuildDatabase.json.fromJson(raw, JsonObject::class.java)
         val action = input.get("action")?.asString ?: error("缺少 action")
-        require(action in setOf("session", "status", "plan", "execute", "commit", "history", "restore", "rollback", "list_sessions", "resume_session", "set_requirement", "read_heightmap", "read_blocks")) { "未知操作" }
+        require(action in setOf("session", "status", "plan", "execute", "commit", "history", "restore", "rollback", "list_sessions", "resume_session", "set_requirement", "read_heightmap", "read_blocks", "expand")) { "未知操作" }
         val readFields = setOf("action", "min_x", "min_y", "min_z", "max_x", "max_y", "max_z", "step")
         val fields = when (action) {
             "read_heightmap" -> readFields
@@ -178,9 +179,11 @@ internal class BuildRuntime(
             "restore" -> setOf("action", "commit_id")
             "rollback" -> setOf("action", "task_id")
             "commit" -> setOf("action", "message")
+            "expand" -> setOf("action", "direction", "blocks")
             else -> setOf("action")
         }
         require(input.keySet().all { it in fields }) { "请求含未知字段" }
+        if (action == "expand") return expandFromMcp(actor, sessionId, request, raw, credential, input)
         if (action == "list_sessions") return onMain {
             require(pairing?.binding(actor) == credential) { "配对授权已变化" }
             val player = requireNotNull(Bukkit.getPlayer(actor)) { "玩家需要在线" }
@@ -361,24 +364,66 @@ internal class BuildRuntime(
         }
     }
 
-    fun expand(actor: UUID, id: UUID, selection: (BuildSession) -> List<BuildRegion>): CompletableFuture<BuildSession> = onIo {
+    private fun expandFromMcp(actor: UUID, id: UUID, request: UUID, raw: String,
+                              credential: Pair<String, Long>, input: JsonObject): CompletableFuture<JsonObject> {
+        val directionValue = input.get("direction")
+        require(directionValue?.isJsonPrimitive == true && directionValue.asJsonPrimitive.isString) { "缺少扩展方向" }
+        val direction = requireNotNull(ExpansionDirection.parse(directionValue.asString)) { "方向须为 east、west、up、down、south 或 north" }
+        val blocks = input.get("blocks")?.toString()?.toIntOrNull()
+        require(blocks != null && blocks in 1..60_000_000) { "扩展格数必须为正整数且不超过 60000000" }
+        val digest = cn.infnetwork.easybuildai.pairing.SignedRequest.digest(raw)
+        return onMain {
+            require(pairing?.binding(actor) == credential) { "配对授权已变化" }
+            permission(actor, "expand", operations.access(actor, id))
+            operations.aiExpansion.authorize(actor)
+        }.thenCompose { consent ->
+            fun verify() {
+                require(pairing?.binding(actor) == credential) { "配对授权已变化" }
+                operations.aiExpansion.verify(actor, consent)
+            }
+            onIo {
+                verify()
+                operations.receipt(actor, id, "expand", request, digest)
+            }.thenCompose { previous ->
+                if (previous != null) CompletableFuture.completedFuture(previous)
+                else expandApproved(actor, id, { direction.slabs(it.areas, blocks) }, ::verify) { session, additions ->
+                    operations.retry(actor, id, "expand", request, digest) {
+                        operations.expand(session, additions)
+                        operations.status(id)
+                    }
+                }
+            }
+        }
+    }
+
+    fun expand(actor: UUID, id: UUID, selection: (BuildSession) -> List<BuildRegion>): CompletableFuture<BuildSession> =
+        expandApproved(actor, id, selection, {}) { session, additions -> operations.expand(session, additions) }
+
+    private fun <T> expandApproved(actor: UUID, id: UUID, selection: (BuildSession) -> List<BuildRegion>,
+                                    verify: () -> Unit, accept: (BuildSession, List<BuildRegion>) -> T): CompletableFuture<T> = onIo {
+        verify()
         val session = operations.access(actor, id)
         session to operations.prepareExpansion(session, selection(session))
     }.thenCompose { (session, additions) ->
         val expanded = session.copy(extraRegions = session.extraRegions.orEmpty() + additions)
         onMain {
+            verify()
             permission(actor, "expand", session)
             world.validate(expanded)
             requireNotNull(pairing?.binding(actor)) to registrations()
         }.thenCompose { (binding, services) ->
             approveRegions(actor, session, additions, BuildOperation.CREATE_SESSION, services)
                 .thenCompose { onMain {
+                    verify()
                     permission(actor, "expand", session)
                     require(pairing?.binding(actor) == binding && registrations() == services) { "审批期间授权或服务发生变化" }
                     world.validate(expanded)
                 } }.thenCompose { onIo {
-                    require(pairing?.binding(actor) == binding) { "配对授权已变化" }
-                    operations.expand(session, additions)
+                    store.db.transaction {
+                        verify()
+                        require(pairing?.binding(actor) == binding) { "配对授权已变化" }
+                        accept(session, additions)
+                    }
                 } }
         }
     }

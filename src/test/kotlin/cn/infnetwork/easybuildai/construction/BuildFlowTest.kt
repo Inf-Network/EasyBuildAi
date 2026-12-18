@@ -3,6 +3,7 @@ package cn.infnetwork.easybuildai.construction
 import cn.infnetwork.easybuildai.api.BuildRegion
 import cn.infnetwork.easybuildai.session.BuildSession
 import cn.infnetwork.easybuildai.session.SessionStore
+import cn.infnetwork.easybuildai.session.ExpansionDirection
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -42,6 +43,39 @@ class BuildFlowTest {
         BuildOperations(s).plan(plan)
         return plan
     }
+    @Test fun `expansion and receipt commit together and retry after restart keeps the same bounds`() {
+        val request = UUID.randomUUID()
+        val id: UUID
+        var accepted = ""
+        store().use { store ->
+            val session = session(store)
+            id = session.id
+            val ops = BuildOperations(store)
+            val additions = ops.prepareExpansion(session, ExpansionDirection.WEST.slabs(session.areas, 5))
+            assertFailsWith<IllegalStateException> {
+                ops.retry(actor, id, "expand", request, "west5") {
+                    ops.expand(session, additions)
+                    error("rollback expansion")
+                }
+            }
+            assertEquals(session, store.find(id))
+            assertNull(ops.receipt(actor, id, "expand", request, "west5"))
+            accepted = ops.retry(actor, id, "expand", request, "west5") {
+                ops.expand(session, additions)
+                ops.status(id)
+            }.toString()
+            assertEquals(-5, ops.status(id).getAsJsonObject("relative_bounds").getAsJsonArray("min")[0].asInt)
+            assertTrue(assertNotNull(store.find(id)).containsRelative(-5, 0, 0))
+        }
+        store().use { store ->
+            val ops = BuildOperations(store)
+            assertEquals(accepted, ops.receipt(actor, id, "expand", request, "west5").toString())
+            assertEquals(accepted, ops.retry(actor, id, "expand", request, "west5") { error("must not repeat") }.toString())
+            assertFailsWith<IllegalArgumentException> { ops.receipt(actor, id, "expand", request, "west6") }
+            assertEquals(2, assertNotNull(store.find(id)).areas.size)
+        }
+    }
+
     @Test fun `preflight rejects whole task with zero writes when later target has tile entity`() {
         store().use { s ->
             val session = session(s); val world = FakeWorld(); world.tile = "1,0,0"

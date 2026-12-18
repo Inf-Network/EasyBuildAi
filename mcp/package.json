@@ -8,7 +8,7 @@
   "scripts": {
     "build": "tsc && esbuild src/preview-browser.ts --bundle --platform=browser --format=esm --outfile=dist/preview-browser.js",
     "start": "node dist/index.js",
-    "test": "npm run build && node --test test/recipe.mjs test/recovery.mjs test/preview-render.mjs",
+    "test": "npm run build && node --test test/recipe.mjs test/recovery.mjs test/preview-render.mjs test/expansion.mjs",
     "prepack": "npm run build"
   },
   "dependencies": {

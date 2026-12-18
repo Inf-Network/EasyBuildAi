@@ -7,11 +7,13 @@ import cn.infnetwork.easybuildai.session.envelope
 import cn.infnetwork.easybuildai.session.outside
 import cn.infnetwork.easybuildai.session.relativeTo
 import cn.infnetwork.easybuildai.session.SessionStore
+import cn.infnetwork.easybuildai.session.AiExpansionConsent
 import com.google.gson.JsonObject
 import java.util.UUID
 
 internal class BuildOperations(val store: SessionStore) {
     private val db get() = store.db
+    val aiExpansion = AiExpansionConsent(store.db)
     fun tasks(session: UUID): List<BuildTask> = db.list("task", BuildTask::class.java, session)
     fun history(session: UUID): List<Checkpoint> = db.list("commit", Checkpoint::class.java, session)
     fun access(actor: UUID, id: UUID, bypass: Boolean = false): BuildSession = requireNotNull(store.find(id)) { "找不到施工会话" }.also {
@@ -36,6 +38,7 @@ internal class BuildOperations(val store: SessionStore) {
     }
     fun status(id: UUID): JsonObject = JsonObject().apply {
         val session = requireNotNull(store.find(id))
+        addProperty("ai_expansion_enabled", aiExpansion.state(session.player).enabled)
         add("session", BuildDatabase.json.toJsonTree(session))
         fun coordinates(r: BuildRegion) = mapOf(
             "min" to listOf(r.minX(), r.minY(), r.minZ()),
@@ -56,13 +59,17 @@ internal class BuildOperations(val store: SessionStore) {
             }
         }))
     }
-    fun retry(actor: UUID, session: UUID, action: String, request: UUID, digest: String, operation: () -> JsonObject): JsonObject = db.transaction {
+    fun receipt(actor: UUID, session: UUID, action: String, request: UUID, digest: String): JsonObject? {
         val key = "$actor:$session:$action:$request"
         val previous = db.getText("receipt", key)?.let { BuildDatabase.json.fromJson(it, Receipt::class.java) }
-        if (previous != null) {
+        return previous?.let {
             require(previous.digest == digest) { "请求 ID 已用于不同负载" }
             BuildDatabase.json.fromJson(previous.result, JsonObject::class.java)
-        } else operation().also {
+        }
+    }
+    fun retry(actor: UUID, session: UUID, action: String, request: UUID, digest: String, operation: () -> JsonObject): JsonObject = db.transaction {
+        receipt(actor, session, action, request, digest) ?: operation().also {
+            val key = "$actor:$session:$action:$request"
             db.putText("receipt", key, session, BuildDatabase.json.toJson(Receipt(session, digest, it.toString())))
         }
     }

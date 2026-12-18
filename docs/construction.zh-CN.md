@@ -17,6 +17,8 @@
 | `/ebai expand <uuid>` | 将当前 WorldEdit 长方体选区并入自己的活动工程 | `easybuildai.command.expand`（所有人） |
 | `/ebai expand <uuid> <格数>` | 沿玩家当前视角方向扩展 | `easybuildai.command.expand`（所有人） |
 | `/ebai expand <uuid> <方向> <格数>` | 从工程在该方向的最外侧继续扩展 | `easybuildai.command.expand`（所有人） |
+| `/ebai ai-expand` | 开启或关闭本人的 AI 扩区授权，默认关闭，永久保存 | `easybuildai.command.ai-expand`（所有人） |
+| `/ebai ai-expand status` | 查看本人的 AI 扩区授权状态 | `easybuildai.command.ai-expand`（所有人） |
 | `/ebai finish <uuid>` | 软删除自己的工程，释放选区并保留历史 | `easybuildai.command.finish`（所有人） |
 | `/ebai reopen <uuid>` | 重新审批原选区并开启原工程 | `easybuildai.command.reopen`（所有人） |
 | `/ebai commit <uuid> [说明]` | 无运行或排队任务时保存 checkpoint，返回提交 ID | `easybuildai.command.commit`（所有人） |
@@ -57,6 +59,28 @@ UUID 参数支持 CommandSystem 的 Tab 补全；会话补全按可访问性过�
 首次选区的最小角永久对应 `(0, 0, 0)`。向西、下、北扩展后可能出现负坐标。原方案、任务和回溯记录的坐标不变。扩展要求工程处于活动状态且没有施工或回溯任务。新增范围要通过开工审批、世界边界和重叠检查。现有 `session.max-axis` 限制整个工程的最大跨度，`session.max-volume` 只计算获批区域内的方块，重叠部分计一次。每个工程最多包含 32 个范围片段。
 
 开工和恢复提示词引导 AI 调用 `session({work_ref})` 查询当前范围。返回的 `relative_regions` 是可施工的闭区间列表，`relative_bounds` 仅表示所有区域的外接长方体，`world_origin` 是固定原点的世界坐标。扩展完成后可用原 `work_ref` 重新查询。
+
+### 允许 AI 自行扩区
+
+在游戏内执行 `/ebai ai-expand` 开启授权，再次执行关闭。`/ebai ai-expand status` 查看当前状态。
+默认关闭，设置按玩家保存在本服数据库，对本人全部现有和后续工程生效，跨退出、重启、工程结束和删除保留。
+游戏权限 `easybuildai.command.ai-expand` 控制玩家能否切换或查看授权，默认所有人。
+
+开启后，AI 可调用 MCP 的 `expand`，例如下面的请求向西扩展 5 格。
+
+```json
+{"work_ref":"工程工作引用", "direction":"west", "blocks":5}
+```
+
+`direction` 支持 `east/west/up/down/south/north`，`blocks` 为 1–60,000,000 的整数，
+实际范围仍受 `session.max-axis`、`session.max-volume`、世界高度和边界限制。
+扩区要求在线配对身份、本人活动工程、`easybuildai.command.expand` 权限，且工程无施工或回溯任务。
+新增范围需要通过区域冲突检查与所有第三方审批。审批期间关闭授权或先关闭再开启，会使原审批失效。
+MCP 提供扩区操作，授权开关由游戏内命令管理。人工 `/ebai expand` 可独立使用。
+
+`status`、`use_session` 和成功扩区响应均包含 `ai_expansion_enabled`，表示玩家当前的持久授权开关。
+成功扩区还返回新的 `relative_regions`、`relative_bounds` 和固定的 `world_origin`。
+响应丢失时用 `retry_request` 和原 `request_id` 重试，已受理请求会返回原结果。
 
 ## MCP 施工流程
 

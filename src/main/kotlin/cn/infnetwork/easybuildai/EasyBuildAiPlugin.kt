@@ -18,6 +18,7 @@ import cn.infnetwork.easybuildai.chat.MessageAction
 import cn.infnetwork.easybuildai.chat.MessageTone
 import cn.infnetwork.easybuildai.command.EasyBuildAiCommand
 import cn.infnetwork.easybuildai.command.QuickSelectionCommands
+import cn.infnetwork.easybuildai.command.AiExpansionCommands
 import cn.infnetwork.easybuildai.pairing.PairingCommands
 import cn.infnetwork.easybuildai.pairing.PairingHttp
 import cn.infnetwork.easybuildai.pairing.PairingTls
@@ -109,6 +110,7 @@ class EasyBuildAiPlugin : JavaPlugin() {
         server.pluginManager.registerEvents(preview, this)
         commands.register(BuildCommands(this, store, runtime, anvil, preview))
         commands.register(QuickSelectionCommands(limits))
+        commands.register(AiExpansionCommands(runtime))
         val sessions = SessionCommands(this, publicUrl, pairing, store, approvalService, limits, runtime)
         sessionCommands = sessions
         commands.register(sessions)

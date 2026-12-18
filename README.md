@@ -44,6 +44,8 @@ Windows 使用 `gradlew.bat runServer`。和 InfAnimationManager 一样，任务
 | `/easybuildai expand <uuid>` | 将当前 WorldEdit 选区并入工程 | `easybuildai.command.expand` | 所有人 |
 | `/easybuildai expand <uuid> <格数>` | 沿玩家当前视角方向扩展 | `easybuildai.command.expand` | 所有人 |
 | `/easybuildai expand <uuid> <方向> <格数>` | 向指定方向扩展工程 | `easybuildai.command.expand` | 所有人 |
+| `/easybuildai ai-expand` | 切换本人在本服的 AI 扩区授权，永久保存，默认关闭 | `easybuildai.command.ai-expand` | 所有人 |
+| `/easybuildai ai-expand status` | 查看本人的 AI 扩区授权 | `easybuildai.command.ai-expand` | 所有人 |
 | `/easybuildai finish <uuid>` | 软删除自己的工程，释放选区并保留历史 | `easybuildai.command.finish` | 所有人 |
 | `/easybuildai reopen <uuid>` | 重新审批原选区并开启原工程 | `easybuildai.command.reopen` | 所有人 |
 | `/easybuildai commit <uuid> [说明]` | 保存建筑提交 | `easybuildai.command.commit` | 所有人 |
@@ -150,6 +152,13 @@ P1 自动化联调运行 `./gradlew pairingIntegration`，需要已构建的 MCP
 和 `session.max-volume` 调整。必须位于世界高度、Minecraft 坐标限制和当前世界边界内；
 边界检查要求整个方块都在边界内。不完整、其他世界或非长方体选区会被拒绝。
 审批期间若配对、权限、世界或选区发生变化，需要重新开工。
+
+需要 AI 自行扩大施工范围时，在游戏内执行一次 `/ebai ai-expand` 开启授权。授权按玩家保存在本服数据库，
+对本人已有和后续工程生效，跨退出和重启保留。再次执行会关闭，可用 `/ebai ai-expand status` 查看状态。
+MCP 的 `expand` 接收 `work_ref`、`direction`（`east/west/up/down/south/north`）和正整数 `blocks`，
+从工程指定方向最外侧扩展并返回新范围。`status` 的 `ai_expansion_enabled` 表示此开关。
+AI 扩区需要 `easybuildai.command.expand` 权限、在线配对身份、空闲活动工程，并通过范围、冲突和区域审批。
+审批期间关闭或重新切换授权会使原审批失效。人工 `/ebai expand` 可独立使用。
 
 内置区域许可只禁止**同世界活动会话重叠**；没有第三方审批服务时不额外限制土地归属。
 有领地、地皮等保护需求的管理员应安装审批集成。外部审批按 Bukkit 服务优先级从高到低，
