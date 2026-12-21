@@ -240,7 +240,7 @@ UUID 是会话标识。查询和施工需要已绑定的身份及相应权限。
   相对范围、需求、计划及任务进度。随后在原会话继续施工并保存提交，两服均保存了 checkpoint。
 - JDK 21 下 `./gradlew clean check shadowJar apiJar`、`./gradlew pairingIntegration` 通过。
   隔离 PostgreSQL 的 `./gradlew postgresIntegration constructionIntegration` 通过。
-  `npm test --prefix mcp` 四组测试通过。复跑步骤见 [施工说明](construction.zh-CN.md#复跑-p5-跨服联调)。
+  `npm test --prefix mcp` 四组测试通过。复跑步骤见 [施工说明](construction.zh-CN.md#跨服联调验证)。
 
 ### 目标
 

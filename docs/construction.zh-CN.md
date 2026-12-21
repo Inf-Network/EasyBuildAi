@@ -1,4 +1,4 @@
-# P3：施工、提交历史与会话管理
+# 施工、提交历史与会话管理
 
 默认使用插件目录内的 SQLite，无需创建数据库角色。可按 [数据库说明](database.zh-CN.md) 切换 PostgreSQL，然后重启服务端。
 插件仍以 Spigot 1.21.11 / JDK 21 为目标。WorldEdit 7.4.2 用于圈选；本地 MCP 需要 Node.js 24+。
@@ -85,7 +85,7 @@ MCP 提供扩区操作，授权开关由游戏内命令管理。人工 `/ebai ex
 ## MCP 施工流程
 
 在仓库执行 `npm ci --prefix mcp && npm run build --prefix mcp`，重启本地 MCP 进程加载新增工具。
-已注册的入口仍是 `mcp/dist/index.js`。P1 的 pair / pair_status / connect 保持兼容。
+已注册的入口仍是 `mcp/dist/index.js`。pair / pair_status / connect 保持兼容。
 
 1. 游戏中 `/ebai start` 审批并创建会话，复制提示词。
 2. AI 调用 `use_session({server, uuid})`，获得明确且持久化的 `work_ref`。没有默认或最近会话回退。
@@ -182,7 +182,7 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 
 管理员确认永久删除和到期清理都会在同一事务移除会话、计划、任务、提交和请求去重记录，并记录 UUID、来源和时间供审计。世界方块保持现状。
 
-## 断线与上下文恢复（P4）
+## 断线与上下文恢复
 
 - 游戏内执行 `/ebai resume [UUID]` 复制恢复提示词；`/ebai status` 提供同一入口，带 UUID 的状态页也可复制提示词。省略 UUID 仅在本人有唯一活动会话时直接使用，否则先点击选择。提示词包含当前公开地址、原 UUID 和任务进度，并让 AI 查询当前获批范围。
 - AI 调用 `use_session` 时传入 `server`、`uuid` 和 `mode: "resume"` 来恢复原会话，先检查返回的 `plans`、`tasks`，再决定下一步。恢复只读取进度。已结束会话可用 `use_session` 的默认绑定模式查询历史和按现有权限回溯。
@@ -219,7 +219,7 @@ recipe 会计算常见连接状态；直接计划应显式提供所需状态。
 
 已有的 `world-read` 配置值会覆盖新默认值。原 `world-read.blocks-per-tick` 已由 `chunks-per-tick` 替代，施工使用的 `build.blocks-per-tick` 仍有效。
 
-## 复跑 P5 跨服联调
+## 跨服联调验证
 
 从仓库根目录设置 `JAVA_HOME` 指向 JDK 21，运行 `./gradlew clean check shadowJar`，再运行
 `npm ci --prefix mcp` 和 `npm run build --prefix mcp`。准备使用官方 BuildTools 构建的
